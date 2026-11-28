@@ -102,7 +102,7 @@ export default function IncidentsPage() {
   }
 
   if (incidents.isPending) return <LoadingState label="Loading incidents" />
-  if (incidents.isError) return <ErrorState message={errorMessage(incidents.error)} onRetry={() => incidents.refetch()} />
+  if (incidents.isError && !incidents.data) return <ErrorState message={errorMessage(incidents.error)} onRetry={() => incidents.refetch()} />
 
   return (
     <div>

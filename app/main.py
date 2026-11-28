@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.core.cors import configure_cors
 from app.core.errors import register_exception_handlers
 from app.phase2 import phase2_router
-from app.routers import analytics, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+from app.routers import analytics, detections, geo_twin, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
 
 
 def create_app() -> FastAPI:
@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
     api.include_router(priorities.router)
     api.include_router(inspections.router)
     api.include_router(analytics.router)
+    api.include_router(geo_twin.router)
     api.include_router(phase2_router)  # Phase 2 placeholders return 501
     app.include_router(api)
 

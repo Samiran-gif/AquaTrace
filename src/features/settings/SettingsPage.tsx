@@ -1,6 +1,7 @@
-import { Database, Globe, Info, Layers, RotateCcw } from 'lucide-react'
+import { Database, Globe, Info, Layers, RefreshCw, RotateCcw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Badge, Card, PageHeader } from '../../components/ui'
+import { LIVE_REFETCH_INTERVAL_MS, useLiveSyncStatus } from '../../hooks/useAquaData'
 import { dataProvider, isMockMode } from '../../services'
 import { useSelection, useZoneFilter } from '../../store/zoneStore'
 
@@ -12,6 +13,7 @@ export default function SettingsPage() {
   const setZone = useZoneFilter((state) => state.setZone)
   const selectedId = useSelection((state) => state.selectedId)
   const select = useSelection((state) => state.select)
+  const { lastUpdatedAt, hasError } = useLiveSyncStatus()
 
   const handleResetFilters = () => {
     setZone(null)
@@ -50,13 +52,27 @@ export default function SettingsPage() {
               </dt>
               <dd className="font-mono text-[12px] text-deep">{API_BASE_URL}</dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
               <dt className="flex items-center gap-2 text-muted">
                 <Info className="size-4" aria-hidden />
                 Response validation
               </dt>
               <dd>
                 <Badge tone="info">Zod schema enforced</Badge>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="flex items-center gap-2 text-muted">
+                <RefreshCw className="size-4" aria-hidden />
+                Live polling
+              </dt>
+              <dd className="text-right text-[12px] text-deep tabular-nums">
+                Every {LIVE_REFETCH_INTERVAL_MS / 1000}s ·{' '}
+                {hasError
+                  ? 'Retrying (cached data retained)'
+                  : lastUpdatedAt
+                    ? `Updated ${new Date(lastUpdatedAt).toLocaleTimeString()}`
+                    : 'Syncing…'}
               </dd>
             </div>
           </dl>

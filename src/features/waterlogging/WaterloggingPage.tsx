@@ -28,7 +28,7 @@ export default function WaterloggingPage() {
   )
 
   if (hotspots.isPending) return <LoadingState label="Loading waterlogging data" />
-  if (hotspots.isError) return <ErrorState message={errorMessage(hotspots.error)} onRetry={() => hotspots.refetch()} />
+  if (hotspots.isError && !hotspots.data) return <ErrorState message={errorMessage(hotspots.error)} onRetry={() => hotspots.refetch()} />
 
   const zoneName = (id: string) => zones.data?.find((z) => z.id === id)?.name ?? id
   const rainfallData = RAINFALL_MONTHLY

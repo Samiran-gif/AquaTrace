@@ -42,7 +42,7 @@ export default function BuildingsPage() {
   const relatedIncidents = (incidents.data ?? []).filter((i) => selected && i.coordinates.join() === selected.coordinates.join())
 
   if (buildings.isPending) return <LoadingState label="Loading buildings" />
-  if (buildings.isError) return <ErrorState message={errorMessage(buildings.error)} onRetry={() => buildings.refetch()} />
+  if (buildings.isError && !buildings.data) return <ErrorState message={errorMessage(buildings.error)} onRetry={() => buildings.refetch()} />
 
   const chart = selected
     ? selected.dailyLiters.map((value, index) => ({ day: `D-${selected.dailyLiters.length - index}`, liters: value, average: selected.averageDailyLiters }))

@@ -69,7 +69,7 @@ export default function MaintenancePage() {
   )
 
   if (tasks.isPending) return <LoadingState label="Loading maintenance tasks" />
-  if (tasks.isError) return <ErrorState message={errorMessage(tasks.error)} onRetry={() => tasks.refetch()} />
+  if (tasks.isError && !tasks.data) return <ErrorState message={errorMessage(tasks.error)} onRetry={() => tasks.refetch()} />
 
   return (
     <div>

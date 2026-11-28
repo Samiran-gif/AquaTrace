@@ -31,7 +31,7 @@ export default function SupplyPage() {
   }, [points.data])
 
   if (points.isPending) return <LoadingState label="Loading supply data" />
-  if (points.isError) return <ErrorState message={errorMessage(points.error)} onRetry={() => points.refetch()} />
+  if (points.isError && !points.data) return <ErrorState message={errorMessage(points.error)} onRetry={() => points.refetch()} />
 
   const predictionFor = (id: string) => predictions.data?.find((p) => p.zoneId === id)
 

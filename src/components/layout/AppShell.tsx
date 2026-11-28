@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { isMockMode } from '../../services'
-import { useZones } from '../../hooks/useAquaData'
+import { useLiveSyncStatus, useZones } from '../../hooks/useAquaData'
 import { useZoneFilter } from '../../store/zoneStore'
 import { GlobalSearch, NotificationPanel } from '../ui/GlobalTools'
 
@@ -148,6 +148,27 @@ function ZoneSelect() {
   )
 }
 
+function LiveSyncIndicator() {
+  const { lastUpdatedAt, hasError } = useLiveSyncStatus()
+  const formatted = lastUpdatedAt
+    ? new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'Syncing…'
+
+  return (
+    <div
+      className="hidden items-center gap-1.5 rounded border border-line bg-bg/70 px-2.5 py-1 text-[11px] text-muted md:flex"
+      title="Automatic live refresh every 4 seconds (paused when tab is inactive)"
+    >
+      <span
+        className={`size-1.5 rounded-full ${hasError ? 'bg-warning' : 'bg-success'}`}
+        aria-hidden
+      />
+      <span className="font-medium text-deep">{hasError ? 'Retrying' : 'Live 4s'}</span>
+      <span className="tabular-nums text-muted">· {formatted}</span>
+    </div>
+  )
+}
+
 function Header({ onMenu }: { onMenu: () => void }) {
   const { pathname } = useLocation()
   const title = PAGE_TITLES[pathname] ?? 'AquaTrace'
@@ -164,6 +185,7 @@ function Header({ onMenu }: { onMenu: () => void }) {
         <p className="truncate text-[14px] font-semibold text-deep">{title}</p>
       </div>
       <GlobalSearch />
+      <LiveSyncIndicator />
       <ZoneSelect />
       <NotificationPanel />
       <div className="flex items-center gap-2 border-l border-line pl-3">

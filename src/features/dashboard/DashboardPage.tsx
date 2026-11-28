@@ -60,7 +60,7 @@ export function DashboardPage() {
   }, [portalReveal, overview.isPending, overview.isError])
 
   if (overview.isPending) return <LoadingState label="Loading dashboard" />
-  if (overview.isError) return <ErrorState message={errorMessage(overview.error)} onRetry={() => overview.refetch()} />
+  if (overview.isError && !overview.data) return <ErrorState message={errorMessage(overview.error)} onRetry={() => overview.refetch()} />
 
   const data = overview.data
   const recentIncidents = (incidents.data ?? []).filter((i) => !zoneId || i.zoneId === zoneId).slice(0, 6)

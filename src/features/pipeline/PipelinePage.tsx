@@ -94,7 +94,7 @@ export default function PipelinePage() {
   }
 
   if (pipelines.isPending) return <LoadingState label="Loading pipelines" />
-  if (pipelines.isError) return <ErrorState message={errorMessage(pipelines.error)} onRetry={() => pipelines.refetch()} />
+  if (pipelines.isError && !pipelines.data) return <ErrorState message={errorMessage(pipelines.error)} onRetry={() => pipelines.refetch()} />
 
   return (
     <div>
