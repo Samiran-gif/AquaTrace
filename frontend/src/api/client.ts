@@ -34,7 +34,7 @@ import type {
   ZoneRead,
 } from "../types/api";
 
-const RAW_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const RAW_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 export const API_BASE_URL = RAW_BASE.replace(/\/$/, "");
 const API_PREFIX = "/api/v1";
 
