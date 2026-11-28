@@ -182,3 +182,104 @@ class ItemRow(SQLModel, table=True):
     description: str | None = Field(default=None, max_length=500)
     created_at: NaiveDatetime
     updated_at: NaiveDatetime
+
+
+class DetectionRow(SQLModel, table=True):
+    """Persisted sensor-level anomaly detections (SIMULATED data)."""
+
+    __tablename__ = "detections"
+
+    id: str = Field(primary_key=True, max_length=32)
+    sensor_id: str = Field(foreign_key="sensors.id", index=True)
+    asset_id: str = Field(index=True)
+    zone_id: str = Field(foreign_key="zones.id", index=True)
+    scope: str = "sensor"
+    timestamp: NaiveDatetime = Field(index=True)
+    anomaly_type: str = Field(index=True)
+    severity: str = Field(index=True)
+    method: str = Field(index=True)
+    score: float
+    observed_value: float
+    unit: str
+    baseline: dict = Field(sa_column=Column(JSON, nullable=False))
+    explanation: str
+    data_quality: str
+    data_source: str = "simulated"
+    needs_inspection: bool = Field(index=True)
+    persistent: bool = Field(index=True)
+    run_length: int
+    run_start: NaiveDatetime | None = None
+    run_end: NaiveDatetime | None = None
+    engine_version: str
+    config_fingerprint: str = Field(index=True)
+
+    __table_args__ = (
+        CheckConstraint("severity IN ('low','medium','high')", name="ck_detections_severity"),
+        CheckConstraint("method IN ('rule','robust_z')", name="ck_detections_method"),
+    )
+
+    sensor: Optional[SensorRow] = Relationship()
+
+
+class DataQualityIssueRow(SQLModel, table=True):
+    """Persisted reading data-quality issues excluded from or flagged in detection."""
+
+    __tablename__ = "data_quality_issues"
+
+    id: str = Field(primary_key=True, max_length=32)
+    sensor_id: str = Field(foreign_key="sensors.id", index=True)
+    asset_id: str = Field(index=True)
+    zone_id: str = Field(foreign_key="zones.id", index=True)
+    timestamp: NaiveDatetime = Field(index=True)
+    quality: str
+    issue: str
+    excluded_from_evidence: bool
+    data_source: str = "simulated"
+    config_fingerprint: str = Field(index=True)
+
+    sensor: Optional[SensorRow] = Relationship()
+
+
+class AssetPriorityRow(SQLModel, table=True):
+    """Persisted asset triage priority scores and evidence summaries (SIMULATED data)."""
+
+    __tablename__ = "asset_priorities"
+
+    asset_id: str = Field(primary_key=True, max_length=16)
+    asset_type: str = Field(index=True)
+    zone_id: str = Field(foreign_key="zones.id", index=True)
+    asset_status: str
+    priority_score: float | None = Field(default=None, index=True)
+    priority_category: str = Field(index=True)
+    contributing_detection_count: int
+    contributing_detection_ids: list = Field(sa_column=Column(JSON, nullable=False))
+    distinct_evidence_count: int
+    evidence_summary: str
+    data_quality_summary: dict = Field(sa_column=Column(JSON, nullable=False))
+    recommended_action: str
+    evidence_strength: str = Field(index=True)
+    is_inspection_candidate: bool = Field(index=True)
+    sensor_ids: list = Field(sa_column=Column(JSON, nullable=False))
+    scoring_factors: list = Field(sa_column=Column(JSON, nullable=False))
+    score_calculation: str
+    evidence_references: list = Field(sa_column=Column(JSON, nullable=False))
+    neighbour_context: list = Field(sa_column=Column(JSON, nullable=False))
+    usable_readings: int
+    total_readings: int
+    engine_version: str
+    detection_config_fingerprint: str = Field(index=True)
+    priority_config_fingerprint: str = Field(index=True)
+    computed_at: NaiveDatetime
+    data_source: str = "simulated"
+
+    __table_args__ = (
+        CheckConstraint("asset_type IN ('node','pipeline')", name="ck_priorities_asset_type"),
+        CheckConstraint(
+            "priority_category IN ('critical','high','moderate','low','insufficient_evidence')",
+            name="ck_priorities_category",
+        ),
+        CheckConstraint(
+            "evidence_strength IN ('insufficient','low','moderate','full')",
+            name="ck_priorities_evidence",
+        ),
+    )

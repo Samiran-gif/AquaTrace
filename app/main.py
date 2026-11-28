@@ -9,18 +9,24 @@ from app.config import get_settings
 from app.core.cors import configure_cors
 from app.core.errors import register_exception_handlers
 from app.db.database import db
-from app.db.seed import seed_network
+from app.db.seed import network_is_seeded, seed_network
 from app.phase2 import phase2_router
 from app.routers import analytics, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+from app.services.detection import detection_service
+from app.services.priority import priority_service
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     db.init()
-    if settings.seed_on_startup:
-        with db.session() as session:
+    with db.session() as session:
+        if settings.seed_on_startup:
             seed_network(session)
+        seeded = network_is_seeded(session)
+    if seeded:
+        detection_service.ensure_persisted()
+        priority_service.ensure_persisted()
     yield
 
 

@@ -7,12 +7,21 @@ All text is produced from fixed templates. No LLM, no invented attributes, no le
 """
 
 from collections import Counter
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 
+from sqlalchemy import delete
+from sqlmodel import select
+
 from app.core.errors import InvalidQueryError, NotFoundError
+from app.db.codec import to_db_utc
+from app.db.database import db
+from app.db.models import AssetPriorityRow
 from app.detection.config import config_fingerprint
 from app.priority.config import DEFAULT_PRIORITY_CONFIG, PriorityConfig
-from app.priority.scoring import evidence_strength, score_asset
+from app.priority.scoring import score_asset
 from app.services.detection import DetectionService, detection_service
 from app.services.network import NetworkService, network_service
 
@@ -30,6 +39,19 @@ LIMITATIONS = [
 ]
 
 
+@dataclass(frozen=True)
+class _ScoreProxy:
+    score: float | None
+    category: str
+    evidence_strength: str
+
+
+def _parse_utc(value: str | datetime) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 class PriorityService:
     def __init__(
         self,
@@ -37,6 +59,7 @@ class PriorityService:
         network: NetworkService | None = None,
         config: PriorityConfig = DEFAULT_PRIORITY_CONFIG,
     ) -> None:
+        self._use_db = detections is None and network is None and config == DEFAULT_PRIORITY_CONFIG
         self._det = detections or detection_service
         self._net = network or network_service
         self._config = config
@@ -51,10 +74,8 @@ class PriorityService:
             "priority_config_fingerprint": config_fingerprint_priority(self._config),
         }
 
-    # ---- aggregation -------------------------------------------------------------
-    def _build(self) -> list[dict]:
-        if self._assets is not None:
-            return self._assets
+    # ---- aggregation & persistence -----------------------------------------------
+    def _compute_assets(self) -> list[dict]:
         self._det._run()
         sensors = self._det._sensors.data.sensors
         readings = self._det._sensors.data.readings
@@ -84,16 +105,158 @@ class PriorityService:
                 "usable_readings": usable,
                 "total_readings": sum(len(readings[sid]) for sid in asset_sensors),
             })
-        self._assets = assets
-        self._attach_scores()
-        return self._assets
-
-    def _attach_scores(self) -> None:
-        self._det_count = {a["asset_id"]: len(a["detections"]) for a in self._assets}
-        for a in self._assets:
+        self._det_count = {a["asset_id"]: len(a["detections"]) for a in assets}
+        for a in assets:
             res = score_asset(status=a["status"], detections=a["detections"],
                               usable_readings=a["usable_readings"], config=self._config)
             a["_result"] = res
+        return assets
+
+    def _persist(self, assets: list[dict]) -> None:
+        det_fp = config_fingerprint(self._det._config)
+        pri_fp = config_fingerprint_priority(self._config)
+        now = to_db_utc(datetime.now(timezone.utc))
+        with db.session() as session:
+            try:
+                session.exec(delete(AssetPriorityRow))
+                for a in assets:
+                    detail = self._render_computed(a, include_detail=True)
+                    refs = [
+                        {**ref, "timestamp": ref["timestamp"].isoformat()}
+                        for ref in detail["evidence_references"]
+                    ]
+                    session.add(AssetPriorityRow(
+                        asset_id=detail["asset_id"],
+                        asset_type=detail["asset_type"],
+                        zone_id=detail["zone_id"],
+                        asset_status=detail["asset_status"],
+                        priority_score=detail["priority_score"],
+                        priority_category=detail["priority_category"],
+                        contributing_detection_count=detail["contributing_detection_count"],
+                        contributing_detection_ids=list(detail["contributing_detection_ids"]),
+                        distinct_evidence_count=detail["distinct_evidence_count"],
+                        evidence_summary=detail["evidence_summary"],
+                        data_quality_summary=dict(detail["data_quality_summary"]),
+                        recommended_action=detail["recommended_action"],
+                        evidence_strength=detail["evidence_strength"],
+                        is_inspection_candidate=detail["is_inspection_candidate"],
+                        sensor_ids=list(detail["sensor_ids"]),
+                        scoring_factors=list(detail["scoring_factors"]),
+                        score_calculation=detail["score_calculation"],
+                        evidence_references=refs,
+                        neighbour_context=list(detail["neighbour_context"]),
+                        usable_readings=a["usable_readings"],
+                        total_readings=a["total_readings"],
+                        engine_version=ENGINE_VERSION,
+                        detection_config_fingerprint=det_fp,
+                        priority_config_fingerprint=pri_fp,
+                        computed_at=now,
+                        data_source="simulated",
+                    ))
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+
+    def _load_from_db(self) -> list[dict] | None:
+        det_fp = config_fingerprint(self._det._config)
+        pri_fp = config_fingerprint_priority(self._config)
+        with db.session() as session:
+            rows = session.exec(
+                select(AssetPriorityRow)
+                .where(
+                    AssetPriorityRow.detection_config_fingerprint == det_fp,
+                    AssetPriorityRow.priority_config_fingerprint == pri_fp,
+                )
+                .order_by(AssetPriorityRow.asset_id)
+            ).all()
+            if not rows:
+                return None
+            assets: list[dict] = []
+            for r in rows:
+                refs = [{**ref, "timestamp": _parse_utc(ref["timestamp"])} for ref in r.evidence_references]
+                summary_item = {
+                    "asset_id": r.asset_id,
+                    "asset_type": r.asset_type,
+                    "zone_id": r.zone_id,
+                    "asset_status": r.asset_status,
+                    "priority_score": r.priority_score,
+                    "priority_category": r.priority_category,
+                    "contributing_detection_count": r.contributing_detection_count,
+                    "contributing_detection_ids": list(r.contributing_detection_ids),
+                    "distinct_evidence_count": r.distinct_evidence_count,
+                    "evidence_summary": r.evidence_summary,
+                    "data_quality_summary": deepcopy(r.data_quality_summary),
+                    "recommended_action": r.recommended_action,
+                    "evidence_strength": r.evidence_strength,
+                    "is_inspection_candidate": r.is_inspection_candidate,
+                    "data_source": r.data_source,
+                }
+                detail_item = {
+                    **summary_item,
+                    "sensor_ids": list(r.sensor_ids),
+                    "scoring_factors": deepcopy(r.scoring_factors),
+                    "score_calculation": r.score_calculation,
+                    "evidence_references": refs,
+                    "neighbour_context": deepcopy(r.neighbour_context),
+                    "limitations": list(LIMITATIONS),
+                    "thresholds": {
+                        "categories": {
+                            "critical_min": self._config.categories.critical_min,
+                            "high_min": self._config.categories.high_min,
+                            "moderate_min": self._config.categories.moderate_min,
+                        },
+                        "min_usable_readings": self._config.min_usable_readings,
+                    },
+                }
+                assets.append({
+                    "asset_id": r.asset_id,
+                    "asset_type": r.asset_type,
+                    "zone_id": r.zone_id,
+                    "status": r.asset_status,
+                    "detections": r.contributing_detection_ids,  # length matches contributing_detection_count
+                    "_result": _ScoreProxy(
+                        score=r.priority_score,
+                        category=r.priority_category,
+                        evidence_strength=r.evidence_strength,
+                    ),
+                    "_summary_item": summary_item,
+                    "_detail_item": detail_item,
+                })
+            return assets
+
+    def _build(self, *, force_recompute: bool = False) -> list[dict]:
+        if self._assets is not None and not force_recompute:
+            return self._assets
+        if not self._use_db:
+            self._assets = self._compute_assets()
+            return self._assets
+        db.init()
+        if not force_recompute:
+            loaded = self._load_from_db()
+            if loaded is not None:
+                self._assets = loaded
+                return self._assets
+        assets = self._compute_assets()
+        self._persist(assets)
+        self._assets = assets
+        return self._assets
+
+    def ensure_persisted(self) -> dict:
+        """Ensure asset priorities are computed and persisted in SQLite."""
+        if self._use_db:
+            self.reset_cache()
+        assets = self._build()
+        return {"total_prioritized_assets": len(assets), **self.config_info}
+
+    def recompute(self) -> dict:
+        """Recompute asset priorities from DB detections and replace persisted rows atomically."""
+        assets = self._build(force_recompute=True)
+        return {"total_prioritized_assets": len(assets), **self.config_info}
+
+    def reset_cache(self) -> None:
+        """Clear in-process cache so the next read reloads from SQLite."""
+        self._assets = None
 
     # ---- rendering ---------------------------------------------------------------
     def _neighbours(self, asset_id: str) -> list[str]:
@@ -135,6 +298,11 @@ class PriorityService:
         return "; ".join(parts) + ". Detections are observations only, not confirmed faults (simulated)."
 
     def _render(self, a: dict, include_detail: bool) -> dict:
+        if "_summary_item" in a:
+            return deepcopy(a["_detail_item"] if include_detail else a["_summary_item"])
+        return self._render_computed(a, include_detail)
+
+    def _render_computed(self, a: dict, include_detail: bool) -> dict:
         res = a["_result"]
         dets = a["detections"]
         dq_counts = Counter(i["issue"] for i in a["issues"])
