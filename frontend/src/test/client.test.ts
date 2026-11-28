@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, buildQuery } from "../api/client";
+import { ApiError, api, buildQuery, setAuthToken, setOnUnauthorized } from "../api/client";
 
 describe("buildQuery", () => {
   it("omits empty, null, and undefined values", () => {
@@ -12,6 +12,8 @@ describe("buildQuery", () => {
 
 describe("api client", () => {
   afterEach(() => {
+    setAuthToken(null);
+    setOnUnauthorized(null);
     vi.restoreAllMocks();
   });
 
@@ -50,5 +52,45 @@ describe("api client", () => {
       expect((err as ApiError).status).toBe(502);
       expect((err as ApiError).code).toBe("http_502");
     }
+  });
+
+  it("attaches Bearer token and triggers onUnauthorized on 401 except for login", async () => {
+    setAuthToken("tok-123");
+    const onUnauth = vi.fn();
+    setOnUnauthorized(onUnauth);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], count: 0, data_source: "simulated" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await api.listZones();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/zones"),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer tok-123" }),
+      }),
+    );
+
+    // 401 on login should NOT invoke onUnauthorized
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: "unauthorized", message: "Invalid credentials", details: null } }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await expect(api.login({ identifier: "u", password: "p" })).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauth).not.toHaveBeenCalled();
+
+    // 401 on protected endpoint SHOULD invoke onUnauthorized
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: "unauthorized", message: "Expired", details: null } }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await expect(api.me()).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauth).toHaveBeenCalledTimes(1);
   });
 });

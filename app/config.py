@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/aquatrace.db"
     # Seed the simulated network on startup when the database is empty. Never overwrites data.
     seed_on_startup: bool = True
+    # Auth session TTL and optional bootstrap admin provisioning (no hardcoded defaults).
+    auth_token_ttl_minutes: int = 480
+    bootstrap_admin_username: str | None = None
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: str | None = None
 
 
 @lru_cache

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 import {
   DetailDrawer,
   EmptyState,
@@ -20,6 +21,7 @@ export function PrioritiesPage() {
   const [evidenceFilter, setEvidenceFilter] = useState("");
   const [inspectionOnly, setInspectionOnly] = useState(false);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const { canMutate } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -300,14 +302,20 @@ export function PrioritiesPage() {
             {createMutation.isError && <ErrorState error={createMutation.error} />}
 
             <div className="pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                disabled={createMutation.isPending}
-                onClick={() => createMutation.mutate(detailQ.data!.asset_id)}
-                className="w-full rounded-md bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
-              >
-                {createMutation.isPending ? "Creating Inspection..." : "Create Inspection Task"}
-              </button>
+              {canMutate ? (
+                <button
+                  type="button"
+                  disabled={createMutation.isPending}
+                  onClick={() => createMutation.mutate(detailQ.data!.asset_id)}
+                  className="w-full rounded-md bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                >
+                  {createMutation.isPending ? "Creating Inspection..." : "Create Inspection Task"}
+                </button>
+              ) : (
+                <p className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-center text-slate-600">
+                  Viewer role: read-only access (operator or admin required to create tasks).
+                </p>
+              )}
             </div>
           </div>
         )}

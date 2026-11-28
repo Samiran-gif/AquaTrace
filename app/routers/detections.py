@@ -6,15 +6,16 @@ Route order matters: /detections/summary is declared before /detections/{detecti
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.detections import Detection, DetectionList, DetectionSummary, ZoneDetectionList
 from app.schemas.network import ZONE_ID_PATTERN
 from app.schemas.sensors import SENSOR_ID_PATTERN
 from app.services.detection import DEFAULT_LIMIT, detection_service
 from app.services.sensors import MAX_LIMIT
 
-router = APIRouter(tags=["detections"])
+router = APIRouter(tags=["detections"], dependencies=[Depends(get_current_user)])
 
 AnomalyType = Literal["pressure_low", "pressure_high", "flow_surge", "flow_deviation",
                       "zero_flow", "statistical_outlier"]

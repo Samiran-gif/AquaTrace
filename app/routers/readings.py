@@ -2,8 +2,9 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.sensors import (
     ASSET_ID_PATTERN,
     SENSOR_ID_PATTERN,
@@ -15,7 +16,7 @@ from app.schemas.sensors import (
 )
 from app.services.sensors import DEFAULT_LIMIT, MAX_LIMIT, sensor_service
 
-router = APIRouter(tags=["readings"])
+router = APIRouter(tags=["readings"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("/readings", response_model=PagedReadings)

@@ -3,6 +3,7 @@ import type {
   AnalyticsOverview,
   AnalyticsTrends,
   AnalyticsZones,
+  AuthUser,
   Detection,
   DetectionList,
   DetectionSummary,
@@ -15,6 +16,9 @@ import type {
   InspectionUpdatePayload,
   LatestReadingsResponse,
   ListResponse,
+  LoginPayload,
+  LoginResponse,
+  LogoutResponse,
   MapCollection,
   NodeRead,
   PagedReadings,
@@ -29,6 +33,21 @@ import type {
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 export const API_BASE_URL = RAW_BASE.replace(/\/$/, "");
 const API_PREFIX = "/api/v1";
+
+let authToken: string | null = null;
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function setAuthToken(token: string | null): void {
+  authToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return authToken;
+}
+
+export function setOnUnauthorized(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -56,10 +75,15 @@ export function buildQuery(params: Record<string, string | number | boolean | un
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeaders: Record<string, string> = authToken
+    ? { Authorization: `Bearer ${authToken}` }
+    : {};
+
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders,
       ...(init?.headers ?? {}),
     },
   });
@@ -78,6 +102,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Response body was not JSON; keep HTTP fallback message.
     }
+    if (res.status === 401 && path !== `${API_PREFIX}/auth/login`) {
+      onUnauthorizedHandler?.();
+    }
     throw new ApiError(res.status, code, message, details);
   }
 
@@ -89,6 +116,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
+
+  // Auth
+  login: (payload: LoginPayload) =>
+    request<LoginResponse>(`${API_PREFIX}/auth/login`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  logout: () =>
+    request<LogoutResponse>(`${API_PREFIX}/auth/logout`, {
+      method: "POST",
+    }),
+  me: () => request<AuthUser>(`${API_PREFIX}/auth/me`),
 
   // Network & GeoJSON Map
   getMap: (params: { zone_id?: string; status?: string } = {}) =>

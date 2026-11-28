@@ -3,22 +3,41 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api } from "../api/client";
+import { ApiError, api, setAuthToken } from "../api/client";
+import { AppRoutes } from "../App";
 import { DetailDrawer, DisclaimerBanner, EmptyState, ErrorState, LoadingState } from "../components/ui/States";
+import { AuthProvider } from "../context/AuthContext";
 import { OverviewPage } from "../pages/OverviewPage";
 import { PrioritiesPage } from "../pages/PrioritiesPage";
 import { InspectionsPage } from "../pages/InspectionsPage";
 import { DetectionsPage } from "../pages/DetectionsPage";
 import { SensorsPage } from "../pages/SensorsPage";
 import { AnalyticsPage } from "../pages/AnalyticsPage";
+import type { UserRole } from "../types/api";
 
-function wrap(ui: React.ReactNode) {
+function wrap(ui: React.ReactNode, options?: { role?: UserRole | null; initialEntries?: string[] }) {
+  const role = options && "role" in options ? options.role : "operator";
+  window.sessionStorage.clear();
+  setAuthToken(null);
+  if (role) {
+    window.sessionStorage.setItem("aquatrace_auth_token", "test-token");
+    vi.spyOn(api, "me").mockResolvedValue({
+      id: "USR-1",
+      username: `test_${role}`,
+      email: `${role}@aquatrace.local`,
+      role,
+      is_active: true,
+      created_at: "2026-11-29T00:00:00Z",
+    });
+  }
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return (
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={options?.initialEntries}>
+        <AuthProvider>{ui}</AuthProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -834,5 +853,210 @@ describe("DetectionsPage, SensorsPage & AnalyticsPage", () => {
     await waitFor(() => {
       expect(trendsSpy).toHaveBeenLastCalledWith({ zone_id: "ZN-01" });
     });
+  });
+});
+
+describe("Phase 12 Frontend Auth & Role-Aware UI", () => {
+  afterEach(() => {
+    window.sessionStorage.clear();
+    setAuthToken(null);
+    vi.restoreAllMocks();
+  });
+
+  it("redirects unauthenticated users to /login and handles login success and failure", async () => {
+    const loginSpy = vi
+      .spyOn(api, "login")
+      .mockRejectedValueOnce(new ApiError(401, "unauthorized", "Invalid credentials"))
+      .mockResolvedValueOnce({
+        access_token: "fresh-token",
+        token_type: "bearer",
+        expires_at: "2026-11-29T08:00:00Z",
+        user: {
+          id: "USR-1",
+          username: "op_alice",
+          email: "alice@aquatrace.local",
+          role: "operator",
+          is_active: true,
+          created_at: "2026-11-29T00:00:00Z",
+        },
+      });
+    vi.spyOn(api, "health").mockResolvedValue({ status: "ok", service: "phased-api", version: "0.1.0" });
+    vi.spyOn(api, "listZones").mockResolvedValue({ items: [], count: 0, data_source: "simulated" });
+    vi.spyOn(api, "getPrioritySummary").mockResolvedValue({
+      total_prioritized_assets: 0,
+      category_distribution: {},
+      zone_distribution: {},
+      type_distribution: {},
+      inspection_candidates: { count: 0, asset_ids: [] },
+      insufficient_evidence: { count: 0, asset_ids: [] },
+      top_priorities: [],
+      scope_note: "Simulated",
+      engine_version: "phase5.1",
+      detection_config_fingerprint: "a",
+      priority_config_fingerprint: "b",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "listPriorities").mockResolvedValue({
+      items: [],
+      count: 0,
+      total: 0,
+      limit: 200,
+      offset: 0,
+      sort: "priority_score",
+      order: "desc",
+      engine_version: "phase5.1",
+      detection_config_fingerprint: "a",
+      priority_config_fingerprint: "b",
+      data_source: "simulated",
+    });
+
+    render(wrap(<AppRoutes />, { role: null, initialEntries: ["/priorities"] }));
+
+    await waitFor(() => {
+      expect(screen.getByText("AquaTrace Sign In")).toBeInTheDocument();
+    });
+
+    await userEvent.type(screen.getByLabelText("Username or Email"), "op_alice");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Invalid credentials")).toBeInTheDocument();
+    });
+
+    await userEvent.clear(screen.getByLabelText("Password"));
+    await userEvent.type(screen.getByLabelText("Password"), "CorrectPassword1!");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(loginSpy).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Asset Priority Triage")).toBeInTheDocument();
+    });
+    expect(screen.getByText("op_alice")).toBeInTheDocument();
+
+    // Sign out revokes session and returns to /login
+    const logoutSpy = vi.spyOn(api, "logout").mockResolvedValueOnce({ revoked: true, message: "Session revoked" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(logoutSpy).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByText("AquaTrace Sign In")).toBeInTheDocument();
+    });
+  });
+
+  it("hides mutation controls for viewer role on PrioritiesPage and InspectionsPage", async () => {
+    vi.spyOn(api, "listZones").mockResolvedValue({ items: [], count: 0, data_source: "simulated" });
+    vi.spyOn(api, "getPrioritySummary").mockResolvedValue({
+      total_prioritized_assets: 1,
+      category_distribution: { critical: 1 },
+      zone_distribution: { "ZN-01": 1 },
+      type_distribution: { pipeline: 1 },
+      inspection_candidates: { count: 1, asset_ids: ["PL-001"] },
+      insufficient_evidence: { count: 0, asset_ids: [] },
+      top_priorities: [],
+      scope_note: "Simulated",
+      engine_version: "phase5.1",
+      detection_config_fingerprint: "a",
+      priority_config_fingerprint: "b",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "listPriorities").mockResolvedValue({
+      items: [
+        {
+          asset_id: "PL-001",
+          asset_type: "pipeline",
+          zone_id: "ZN-01",
+          asset_status: "operational",
+          priority_score: 85,
+          priority_category: "critical",
+          contributing_detection_count: 1,
+          contributing_detection_ids: [],
+          distinct_evidence_count: 1,
+          evidence_summary: "1 det",
+          data_quality_summary: { usable_readings: 280, total_readings: 288, issues: 0, excluded_from_evidence: 0, by_issue: {} },
+          recommended_action: "Inspect",
+          evidence_strength: "full",
+          is_inspection_candidate: true,
+          data_source: "simulated",
+        },
+      ],
+      count: 1,
+      total: 1,
+      limit: 200,
+      offset: 0,
+      sort: "priority_score",
+      order: "desc",
+      engine_version: "phase5.1",
+      detection_config_fingerprint: "a",
+      priority_config_fingerprint: "b",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "getPriority").mockResolvedValue({
+      asset_id: "PL-001",
+      asset_type: "pipeline",
+      zone_id: "ZN-01",
+      asset_status: "operational",
+      priority_score: 85,
+      priority_category: "critical",
+      contributing_detection_count: 1,
+      contributing_detection_ids: [],
+      distinct_evidence_count: 1,
+      evidence_summary: "1 det",
+      data_quality_summary: { usable_readings: 280, total_readings: 288, issues: 0, excluded_from_evidence: 0, by_issue: {} },
+      recommended_action: "Inspect",
+      evidence_strength: "full",
+      is_inspection_candidate: true,
+      data_source: "simulated",
+      sensor_ids: ["SN-FL-001"],
+      scoring_factors: [],
+      score_calculation: "Score = 85",
+      evidence_references: [],
+      neighbour_context: [],
+      limitations: [],
+      thresholds: { categories: { critical_min: 75 }, min_usable_readings: 20 },
+    });
+
+    const { unmount } = render(wrap(<PrioritiesPage />, { role: "viewer" }));
+    await waitFor(() => {
+      expect(screen.getByText("PL-001")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("PL-001"));
+    await waitFor(() => {
+      expect(screen.getByText("Priority Detail — PL-001")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Create Inspection Task" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Viewer role: read-only access/i)).toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(api, "getInspectionSummary").mockResolvedValue({
+      total_tasks: 0,
+      status_distribution: {},
+      zone_distribution: {},
+      priority_distribution: {},
+      active_count: 0,
+      completed_count: 0,
+      cancelled_count: 0,
+      scope_note: "Simulated",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "listInspections").mockResolvedValue({
+      items: [],
+      count: 0,
+      total: 0,
+      limit: 200,
+      offset: 0,
+      sort: "created_at",
+      order: "desc",
+      data_source: "simulated",
+    });
+
+    render(wrap(<InspectionsPage />, { role: "viewer" }));
+    await waitFor(() => {
+      expect(screen.getByText("Read-only (viewer)")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /New Inspection/i })).not.toBeInTheDocument();
   });
 });

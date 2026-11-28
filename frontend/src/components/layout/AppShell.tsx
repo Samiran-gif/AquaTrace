@@ -9,11 +9,13 @@ import {
   Droplets,
   LayoutDashboard,
   ListOrdered,
+  LogOut,
   Map as MapIcon,
   Menu,
   X,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { useAuth } from "../../context/AuthContext";
 import { DisclaimerBanner } from "../ui/States";
 
 const NAV_ITEMS = [
@@ -28,6 +30,7 @@ const NAV_ITEMS = [
 
 export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { user, logout } = useAuth();
   const healthQuery = useQuery({
     queryKey: ["health"],
     queryFn: api.health,
@@ -81,28 +84,47 @@ export function AppShell() {
           </div>
         </div>
         {navContent}
-        <div className="border-t border-slate-200 p-3 text-xs text-slate-500">
-          <div className="flex items-center justify-between">
-            <span>API Status</span>
-            {healthQuery.isSuccess ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                {healthQuery.data.status}
-              </span>
-            ) : healthQuery.isError ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
-                <span className="h-2 w-2 rounded-full bg-red-500" />
-                offline
-              </span>
-            ) : (
-              <span>checking…</span>
+        <div className="border-t border-slate-200 p-3 text-xs text-slate-500 space-y-3">
+          {user && (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2">
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-slate-800">{user.username}</p>
+                <p className="capitalize text-[11px] text-slate-500">{user.role}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                aria-label="Sign out"
+                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <LogOut className="h-3 w-3" />
+                Sign out
+              </button>
+            </div>
+          )}
+          <div>
+            <div className="flex items-center justify-between">
+              <span>API Status</span>
+              {healthQuery.isSuccess ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  {healthQuery.data.status}
+                </span>
+              ) : healthQuery.isError ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  offline
+                </span>
+              ) : (
+                <span>checking…</span>
+              )}
+            </div>
+            {healthQuery.data && (
+              <p className="mt-1 font-mono text-[11px] text-slate-400">
+                v{healthQuery.data.version}
+              </p>
             )}
           </div>
-          {healthQuery.data && (
-            <p className="mt-1 font-mono text-[11px] text-slate-400">
-              v{healthQuery.data.version}
-            </p>
-          )}
         </div>
       </aside>
 

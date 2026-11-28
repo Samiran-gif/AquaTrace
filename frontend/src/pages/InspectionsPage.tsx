@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { api } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 import {
   DetailDrawer,
   EmptyState,
@@ -40,6 +41,7 @@ export function InspectionsPage() {
   const [noteText, setNoteText] = useState("");
   const [assigneeInput, setAssigneeInput] = useState("");
 
+  const { canMutate } = useAuth();
   const queryClient = useQueryClient();
 
   const zonesQ = useQuery({ queryKey: ["zones"], queryFn: () => api.listZones() });
@@ -163,17 +165,23 @@ export function InspectionsPage() {
             <option value="cancelled">Cancelled</option>
           </select>
 
-          <button
-            type="button"
-            onClick={() => {
-              createMut.reset();
-              setShowCreate((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Inspection
-          </button>
+          {canMutate ? (
+            <button
+              type="button"
+              onClick={() => {
+                createMut.reset();
+                setShowCreate((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Inspection
+            </button>
+          ) : (
+            <span className="rounded border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-slate-600">
+              Read-only (viewer)
+            </span>
+          )}
         </div>
       </div>
 
@@ -189,7 +197,7 @@ export function InspectionsPage() {
       )}
 
       {/* Create form */}
-      {showCreate && (
+      {canMutate && showCreate && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -372,7 +380,7 @@ export function InspectionsPage() {
             {updateMut.isError && <ErrorState error={updateMut.error} />}
 
             {/* Status transitions */}
-            {TRANSITIONS[detailQ.data.status].length > 0 && (
+            {canMutate && TRANSITIONS[detailQ.data.status].length > 0 && (
               <div className="space-y-1.5">
                 <p className="font-semibold text-slate-700">Transition Status</p>
                 <div className="flex flex-wrap gap-2">
@@ -397,7 +405,7 @@ export function InspectionsPage() {
             )}
 
             {/* Assignment */}
-            {detailQ.data.status !== "cancelled" && detailQ.data.status !== "completed" && (
+            {canMutate && detailQ.data.status !== "cancelled" && detailQ.data.status !== "completed" && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -447,7 +455,7 @@ export function InspectionsPage() {
             )}
 
             {/* Notes */}
-            {detailQ.data.status !== "cancelled" && (
+            {canMutate && detailQ.data.status !== "cancelled" && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

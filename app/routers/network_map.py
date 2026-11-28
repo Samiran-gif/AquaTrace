@@ -1,11 +1,12 @@
 """Combined map endpoint returning a GeoJSON FeatureCollection (SIMULATED data)."""
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.network import ZONE_ID_PATTERN, AssetStatus, MapCollection
 from app.services.network import network_service
 
-router = APIRouter(prefix="/network", tags=["network map"])
+router = APIRouter(prefix="/network", tags=["network map"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("/map", response_model=MapCollection)

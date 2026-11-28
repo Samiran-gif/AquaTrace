@@ -283,3 +283,42 @@ class AssetPriorityRow(SQLModel, table=True):
             name="ck_priorities_evidence",
         ),
     )
+
+
+class UserRow(SQLModel, table=True):
+    """Persisted user account for AquaTrace authentication and RBAC."""
+
+    __tablename__ = "users"
+
+    id: str = Field(primary_key=True, max_length=24)
+    username: str = Field(unique=True, index=True, max_length=64)
+    email: str = Field(unique=True, index=True, max_length=255)
+    password_hash: str
+    role: str = Field(index=True)
+    is_active: bool = Field(default=True, index=True)
+    created_at: NaiveDatetime
+    updated_at: NaiveDatetime
+
+    __table_args__ = (
+        CheckConstraint("role IN ('admin','operator','viewer')", name="ck_users_role"),
+    )
+
+    sessions: list["AuthSessionRow"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
+
+
+class AuthSessionRow(SQLModel, table=True):
+    """Persisted opaque bearer session (stores SHA-256 hash of token only)."""
+
+    __tablename__ = "auth_sessions"
+
+    id: str = Field(primary_key=True, max_length=32)
+    user_id: str = Field(foreign_key="users.id", index=True, ondelete="CASCADE")
+    token_hash: str = Field(unique=True, index=True, max_length=64)
+    created_at: NaiveDatetime
+    expires_at: NaiveDatetime = Field(index=True)
+    revoked_at: NaiveDatetime | None = None
+
+    user: Optional[UserRow] = Relationship(back_populates="sessions")

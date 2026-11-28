@@ -5,14 +5,15 @@ Route order matters: /analytics/zones is declared before /analytics/zones/{zone_
 
 from datetime import datetime
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.analytics import Insights, Overview, ZoneDetail, ZoneList, Trends
 from app.schemas.network import ZONE_ID_PATTERN
 from app.schemas.sensors import SENSOR_ID_PATTERN
 from app.services.analytics import analytics_service
 
-router = APIRouter(prefix="/analytics", tags=["analytics"])
+router = APIRouter(prefix="/analytics", tags=["analytics"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("/overview", response_model=Overview)

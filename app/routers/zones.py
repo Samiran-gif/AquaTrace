@@ -1,11 +1,12 @@
 """Zone endpoints (SIMULATED data)."""
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.network import ZONE_ID_PATTERN, AssetStatus, ListResponse, ZoneRead
 from app.services.network import network_service
 
-router = APIRouter(prefix="/zones", tags=["zones"])
+router = APIRouter(prefix="/zones", tags=["zones"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("", response_model=ListResponse[ZoneRead])

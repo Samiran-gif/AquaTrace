@@ -56,6 +56,20 @@ class InvalidQueryError(AppError):
     code = "invalid_query"
 
 
+class UnauthorizedError(AppError):
+    """Missing, invalid, expired, or revoked authentication credentials."""
+
+    status_code = 401
+    code = "unauthorized"
+
+
+class ForbiddenError(AppError):
+    """Authenticated user lacks the required role or permission."""
+
+    status_code = 403
+    code = "forbidden"
+
+
 def _envelope(code: str, message: str, details: Any = None) -> dict:
     return {"error": {"code": code, "message": message, "details": details}}
 

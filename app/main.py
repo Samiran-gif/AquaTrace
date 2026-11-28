@@ -11,7 +11,8 @@ from app.core.errors import register_exception_handlers
 from app.db.database import db
 from app.db.seed import network_is_seeded, seed_network
 from app.phase2 import phase2_router
-from app.routers import analytics, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+from app.routers import analytics, auth, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+from app.services.auth import auth_service
 from app.services.detection import detection_service
 from app.services.priority import priority_service
 
@@ -24,6 +25,7 @@ async def lifespan(_app: FastAPI):
         if settings.seed_on_startup:
             seed_network(session)
         seeded = network_is_seeded(session)
+        auth_service.bootstrap_admin(session, settings)
     if seeded:
         detection_service.ensure_persisted()
         priority_service.ensure_persisted()
@@ -48,6 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
 
     api = APIRouter(prefix=settings.api_prefix)
+    api.include_router(auth.router)
     api.include_router(items.router)
     api.include_router(zones.router)
     api.include_router(pipelines.router)

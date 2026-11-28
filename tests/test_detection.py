@@ -51,7 +51,10 @@ def _flat(n=30, v=10.0):
 
 @pytest.fixture(scope="module")
 def client():
+    from tests.conftest import make_auth_headers
+
     with TestClient(create_app()) as c:
+        c.headers.update(make_auth_headers("operator"))
         yield c
 
 
@@ -520,7 +523,12 @@ def test_all_responses_labelled_simulated(client):
 
 
 def test_api_is_reproducible_across_app_instances():
+    from tests.conftest import make_auth_headers
+
+    headers = make_auth_headers("operator")
     with TestClient(create_app()) as c1, TestClient(create_app()) as c2:
+        c1.headers.update(headers)
+        c2.headers.update(headers)
         assert c1.get(f"{API}/detections", params={"limit": 500}).json() == \
             c2.get(f"{API}/detections", params={"limit": 500}).json()
 
@@ -539,7 +547,7 @@ def test_phase1_health_and_items_still_work(client):
 
 
 def test_phase2_placeholders_still_501(client):
-    r = client.post(f"{API}/auth/login", json={})
+    r = client.post(f"{API}/files", json={})
     assert r.status_code == 501
 
 

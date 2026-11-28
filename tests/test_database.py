@@ -229,7 +229,10 @@ def test_app_lifespan_initializes_and_seeds_empty_db(tmp_path, monkeypatch):
     fresh_file = tmp_path / "lifespan.db"
     db.configure(f"sqlite:///{fresh_file.as_posix()}")
     try:
+        from tests.conftest import make_auth_headers
+
         with TestClient(create_app()) as client:
+            client.headers.update(make_auth_headers("operator"))
             r = client.get("/api/v1/zones")
             assert r.status_code == 200
             assert r.json()["count"] == 3

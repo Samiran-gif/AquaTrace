@@ -105,7 +105,10 @@ def test_recompute_prevents_duplicates():
 
 
 def test_api_and_analytics_regression_with_persisted_phase9():
+    from tests.conftest import make_auth_headers
+
     with TestClient(create_app()) as client:
+        client.headers.update(make_auth_headers("operator"))
         d = client.get("/api/v1/detections")
         assert d.status_code == 200
         assert d.json()["total"] > 0
@@ -155,7 +158,10 @@ def test_lifespan_populates_fresh_db_even_with_warm_singleton_caches(tmp_path):
     fresh_file = tmp_path / "fresh_phase9.db"
     db.configure(f"sqlite:///{fresh_file.as_posix()}")
     try:
+        from tests.conftest import make_auth_headers
+
         with TestClient(create_app()) as client:
+            client.headers.update(make_auth_headers("operator"))
             assert client.get("/api/v1/detections").status_code == 200
             assert client.get("/api/v1/priorities").status_code == 200
             with db.session() as session:

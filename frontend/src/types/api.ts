@@ -1,4 +1,31 @@
 export type AssetStatus = "operational" | "maintenance" | "degraded" | "offline";
+export type UserRole = "admin" | "operator" | "viewer";
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_at: string;
+  user: AuthUser;
+}
+
+export interface LogoutResponse {
+  revoked: boolean;
+  message: string;
+}
 export type AssetType = "node" | "pipeline";
 export type SensorType = "flow" | "pressure";
 export type ReadingQuality = "good" | "suspect" | "bad" | "missing";
