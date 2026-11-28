@@ -1,0 +1,85 @@
+/* Scoped tokens and animations for the public AquaTrace landing experience. */
+.aquatrace-landing {
+  --lt-bg: #0b1719;
+  --lt-deep: #142d30;
+  --lt-teal-2: #1e4143;
+  --lt-accent: #258a91;
+  --lt-aqua: #69c6c3;
+  --lt-white: #f5f8f6;
+  --lt-muted: #a3b4af;
+
+  background-color: var(--lt-bg);
+  color: var(--lt-white);
+  min-height: 100%;
+  overflow-x: clip;
+}
+
+.lt-hero-glow {
+  background:
+    radial-gradient(60% 50% at 50% 25%, rgba(37, 138, 145, 0.28) 0%, rgba(20, 45, 48, 0.16) 45%, transparent 75%),
+    radial-gradient(45% 40% at 80% 70%, rgba(105, 198, 195, 0.12) 0%, transparent 70%);
+}
+
+.lt-grid-texture {
+  background-image:
+    linear-gradient(to right, rgba(105, 198, 195, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(105, 198, 195, 0.05) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+@keyframes lt-wave-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-2%, 1.5%, 0) scale(1.03);
+  }
+}
+
+@keyframes lt-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+@keyframes lt-float-particle {
+  0%,
+  100% {
+    transform: translateY(0px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(-14px);
+    opacity: 0.7;
+  }
+}
+
+.lt-animate-wave {
+  animation: lt-wave-drift 14s ease-in-out infinite;
+}
+
+.lt-animate-ring {
+  animation: lt-pulse-ring 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.lt-animate-particle {
+  animation: lt-float-particle 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lt-animate-wave,
+  .lt-animate-ring,
+  .lt-animate-particle {
+    animation: none !important;
+  }
+}
