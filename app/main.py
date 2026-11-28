@@ -1,5 +1,6 @@
 """Application factory and entrypoint."""
 
+from contextlib import asynccontextmanager
 import logging
 
 from fastapi import APIRouter, FastAPI
@@ -7,8 +8,20 @@ from fastapi import APIRouter, FastAPI
 from app.config import get_settings
 from app.core.cors import configure_cors
 from app.core.errors import register_exception_handlers
+from app.db.database import db
+from app.db.seed import seed_network
 from app.phase2 import phase2_router
 from app.routers import analytics, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    db.init()
+    if settings.seed_on_startup:
+        with db.session() as session:
+            seed_network(session)
+    yield
 
 
 def create_app() -> FastAPI:
@@ -19,6 +32,7 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         debug=settings.debug,
+        lifespan=lifespan,
     )
 
     configure_cors(app, settings)

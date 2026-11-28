@@ -1,61 +1,91 @@
-"""In-memory item store used by Phase 1 endpoints. Replace with a database in later phases."""
+"""SQLite-backed item store used by Phase 1 endpoints."""
 
-import threading
 from datetime import datetime, timezone
-from itertools import count
+
+from sqlalchemy import delete
+from sqlmodel import select
 
 from app.core.errors import NotFoundError
+from app.db.codec import from_db_utc, to_db_utc
+from app.db.database import db
+from app.db.models import ItemRow
+
+
+def _to_dict(row: ItemRow) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "description": row.description,
+        "created_at": from_db_utc(row.created_at),
+        "updated_at": from_db_utc(row.updated_at),
+    }
 
 
 class ItemStore:
-    def __init__(self) -> None:
-        self._items: dict[int, dict] = {}
-        self._ids = count(1)
-        self._lock = threading.Lock()
-
     def list(self) -> list[dict]:
-        with self._lock:
-            return [dict(item) for item in self._items.values()]
+        with db.session() as session:
+            rows = session.exec(select(ItemRow).order_by(ItemRow.id)).all()
+            return [_to_dict(row) for row in rows]
 
     def get(self, item_id: int) -> dict:
-        with self._lock:
-            if item_id not in self._items:
+        with db.session() as session:
+            row = session.get(ItemRow, item_id)
+            if row is None:
                 raise NotFoundError(f"Item {item_id} not found")
-            return dict(self._items[item_id])
+            return _to_dict(row)
 
     def create(self, name: str, description: str | None) -> dict:
-        with self._lock:
-            item_id = next(self._ids)
-            now = datetime.now(timezone.utc)
-            item = {
-                "id": item_id,
-                "name": name,
-                "description": description,
-                "created_at": now,
-                "updated_at": now,
-            }
-            self._items[item_id] = item
-            return dict(item)
+        now = to_db_utc(datetime.now(timezone.utc))
+        with db.session() as session:
+            try:
+                row = ItemRow(name=name, description=description, created_at=now, updated_at=now)
+                session.add(row)
+                session.commit()
+                session.refresh(row)
+                return _to_dict(row)
+            except Exception:
+                session.rollback()
+                raise
 
     def update(self, item_id: int, changes: dict) -> dict:
-        with self._lock:
-            if item_id not in self._items:
-                raise NotFoundError(f"Item {item_id} not found")
-            self._items[item_id].update(changes)
-            self._items[item_id]["updated_at"] = datetime.now(timezone.utc)
-            return dict(self._items[item_id])
+        with db.session() as session:
+            try:
+                row = session.get(ItemRow, item_id)
+                if row is None:
+                    raise NotFoundError(f"Item {item_id} not found")
+                for key, value in changes.items():
+                    setattr(row, key, value)
+                row.updated_at = to_db_utc(datetime.now(timezone.utc))
+                session.add(row)
+                session.commit()
+                session.refresh(row)
+                return _to_dict(row)
+            except Exception:
+                session.rollback()
+                raise
 
     def delete(self, item_id: int) -> None:
-        with self._lock:
-            if item_id not in self._items:
-                raise NotFoundError(f"Item {item_id} not found")
-            del self._items[item_id]
+        with db.session() as session:
+            try:
+                row = session.get(ItemRow, item_id)
+                if row is None:
+                    raise NotFoundError(f"Item {item_id} not found")
+                session.delete(row)
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
 
     def clear(self) -> None:
-        """Remove all items and reset the ID sequence (intended for tests)."""
-        with self._lock:
-            self._items.clear()
-            self._ids = count(1)
+        """Remove all items (intended for tests)."""
+        db.init()
+        with db.session() as session:
+            try:
+                session.exec(delete(ItemRow))
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
 
 
 item_store = ItemStore()
