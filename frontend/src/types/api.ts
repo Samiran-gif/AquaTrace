@@ -336,6 +336,67 @@ export interface PrioritySummary {
   data_source: "simulated";
 }
 
+export type AlertStatus =
+  | "open"
+  | "acknowledged"
+  | "escalated"
+  | "resolved"
+  | "dismissed";
+
+export interface AlertRead {
+  alert_id: string;
+  detection_id: string;
+  asset_id: string;
+  asset_type: AssetType;
+  zone_id: string;
+  sensor_id: string;
+  anomaly_type: AnomalyType;
+  severity: Severity;
+  status: AlertStatus;
+  title: string;
+  summary: string;
+  observed_value: number;
+  unit: string;
+  detected_at: string;
+  created_at: string;
+  updated_at: string;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  notes: string | null;
+  related_inspection_id: string | null;
+  data_source: "simulated";
+}
+
+export interface AlertList {
+  items: AlertRead[];
+  count: number;
+  total: number;
+  limit: number;
+  offset: number;
+  data_source: "simulated";
+}
+
+export interface AlertSummary {
+  total: number;
+  by_status: Record<string, number>;
+  by_severity: Record<string, number>;
+  open_count: number;
+  acknowledged_count: number;
+  escalated_count: number;
+  resolved_count: number;
+  dismissed_count: number;
+  high_severity_open: number;
+  scope_note: string;
+  data_source: "simulated";
+}
+
+export interface AlertUpdatePayload {
+  status?: AlertStatus;
+  notes?: string;
+}
+
 export interface InspectionNote {
   timestamp: string;
   text: string;

@@ -27,6 +27,9 @@ const InspectionsPage = lazy(() =>
 const AnalyticsPage = lazy(() =>
   import("./pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })),
 );
+const AlertsPage = lazy(() =>
+  import("./pages/AlertsPage").then((m) => ({ default: m.AlertsPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -69,6 +72,7 @@ export function AppRoutes() {
             <Route path="/detections" element={<DetectionsPage />} />
             <Route path="/priorities" element={<PrioritiesPage />} />
             <Route path="/inspections" element={<InspectionsPage />} />
+            <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

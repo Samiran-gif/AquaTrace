@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bell,
   ClipboardCheck,
   Droplets,
   LayoutDashboard,
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { to: "/detections", label: "Detections", icon: AlertTriangle, end: false },
   { to: "/priorities", label: "Priorities", icon: ListOrdered, end: false },
   { to: "/inspections", label: "Inspections", icon: ClipboardCheck, end: false },
+  { to: "/alerts", label: "Alerts", icon: Bell, end: false },
   { to: "/analytics", label: "Analytics", icon: BarChart3, end: false },
 ];
 

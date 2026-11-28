@@ -1060,3 +1060,65 @@ describe("Phase 12 Frontend Auth & Role-Aware UI", () => {
     expect(screen.queryByRole("button", { name: /New Inspection/i })).not.toBeInTheDocument();
   });
 });
+
+describe("Phase 13 Alerts Page", () => {
+  it("renders alerts summary and list for viewer (read-only)", async () => {
+    vi.spyOn(api, "getAlertSummary").mockResolvedValue({
+      total: 5,
+      by_status: { open: 3, acknowledged: 1, resolved: 1 },
+      by_severity: { high: 2, medium: 3 },
+      open_count: 3,
+      acknowledged_count: 1,
+      escalated_count: 0,
+      resolved_count: 1,
+      dismissed_count: 0,
+      high_severity_open: 2,
+      scope_note: "Simulated alerts.",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "listAlerts").mockResolvedValue({
+      items: [
+        {
+          alert_id: "ALT-aabbccdd11223344",
+          detection_id: "DT-SN-PR-001-0001",
+          asset_id: "ND-001",
+          asset_type: "node",
+          zone_id: "ZN-01",
+          sensor_id: "SN-PR-001",
+          anomaly_type: "pressure_low",
+          severity: "high",
+          status: "open",
+          title: "[HIGH] Low Pressure Anomaly — ND-001",
+          summary: "Low pressure detected on ND-001.",
+          observed_value: 1.2,
+          unit: "bar",
+          detected_at: "2026-01-01T12:00:00Z",
+          created_at: "2026-01-01T12:00:00Z",
+          updated_at: "2026-01-01T12:00:00Z",
+          acknowledged_by: null,
+          acknowledged_at: null,
+          resolved_by: null,
+          resolved_at: null,
+          notes: null,
+          related_inspection_id: null,
+          data_source: "simulated",
+        },
+      ],
+      count: 1,
+      total: 5,
+      limit: 100,
+      offset: 0,
+      data_source: "simulated",
+    });
+
+    const { AlertsPage } = await import("../pages/AlertsPage");
+    render(wrap(<AlertsPage />, { role: "viewer" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert Monitoring")).toBeInTheDocument();
+    });
+    expect(screen.getByText("[HIGH] Low Pressure Anomaly — ND-001")).toBeInTheDocument();
+    // Viewer badge shown
+    expect(screen.getByText(/Viewer.*read-only/i)).toBeInTheDocument();
+  });
+});

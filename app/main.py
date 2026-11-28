@@ -11,7 +11,7 @@ from app.core.errors import register_exception_handlers
 from app.db.database import db
 from app.db.seed import network_is_seeded, seed_network
 from app.phase2 import phase2_router
-from app.routers import analytics, auth, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
+from app.routers import analytics, alerts, auth, detections, health, inspections, items, network_map, nodes, pipelines, priorities, readings, sensors, zones
 from app.services.auth import auth_service
 from app.services.detection import detection_service
 from app.services.priority import priority_service
@@ -62,6 +62,7 @@ def create_app() -> FastAPI:
     api.include_router(priorities.router)
     api.include_router(inspections.router)
     api.include_router(analytics.router)
+    api.include_router(alerts.router)
     api.include_router(phase2_router)  # Phase 2 placeholders return 501
     app.include_router(api)
 

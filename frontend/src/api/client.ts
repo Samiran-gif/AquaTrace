@@ -1,4 +1,8 @@
 import type {
+  AlertList,
+  AlertRead,
+  AlertSummary,
+  AlertUpdatePayload,
   AnalyticsInsights,
   AnalyticsOverview,
   AnalyticsTrends,
@@ -226,4 +230,21 @@ export const api = {
   getAnalyticsTrends: (params: { zone_id?: string; sensor_id?: string } = {}) =>
     request<AnalyticsTrends>(`${API_PREFIX}/analytics/trends${buildQuery(params)}`),
   getAnalyticsInsights: () => request<AnalyticsInsights>(`${API_PREFIX}/analytics/insights`),
+
+  // Alerts
+  getAlertSummary: () => request<AlertSummary>(`${API_PREFIX}/alerts/summary`),
+  listAlerts: (params: {
+    status?: string;
+    severity?: string;
+    zone_id?: string;
+    asset_id?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => request<AlertList>(`${API_PREFIX}/alerts${buildQuery(params)}`),
+  getAlert: (alertId: string) => request<AlertRead>(`${API_PREFIX}/alerts/${alertId}`),
+  updateAlert: (alertId: string, payload: AlertUpdatePayload) =>
+    request<AlertRead>(`${API_PREFIX}/alerts/${alertId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 };

@@ -309,6 +309,44 @@ class UserRow(SQLModel, table=True):
     )
 
 
+class AlertRow(SQLModel, table=True):
+    """Persisted operational alert derived from a high/medium-severity detection (SIMULATED data)."""
+
+    __tablename__ = "alerts"
+
+    id: str = Field(primary_key=True, max_length=32)
+    detection_id: str = Field(unique=True, index=True, max_length=40)
+    asset_id: str = Field(index=True, max_length=16)
+    asset_type: str
+    zone_id: str = Field(foreign_key="zones.id", index=True)
+    sensor_id: str = Field(foreign_key="sensors.id", index=True)
+    anomaly_type: str
+    severity: str = Field(index=True)
+    status: str = Field(index=True, default="open")
+    title: str
+    summary: str
+    observed_value: float
+    unit: str
+    detected_at: NaiveDatetime = Field(index=True)
+    created_at: NaiveDatetime
+    updated_at: NaiveDatetime
+    acknowledged_by: str | None = None
+    acknowledged_at: NaiveDatetime | None = None
+    resolved_by: str | None = None
+    resolved_at: NaiveDatetime | None = None
+    notes: str | None = None
+    related_inspection_id: str | None = None
+    data_source: str = "simulated"
+
+    __table_args__ = (
+        CheckConstraint("severity IN ('low','medium','high')", name="ck_alerts_severity"),
+        CheckConstraint(
+            "status IN ('open','acknowledged','escalated','resolved','dismissed')",
+            name="ck_alerts_status",
+        ),
+    )
+
+
 class AuthSessionRow(SQLModel, table=True):
     """Persisted opaque bearer session (stores SHA-256 hash of token only)."""
 
