@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: aquatrace
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_DATABASE_URL
+        value: sqlite:////app/data/aquatrace.db
+      - key: APP_SEED_ON_STARTUP
+        value: "true"
+      - key: APP_BOOTSTRAP_ADMIN_USERNAME
+        sync: false
+      - key: APP_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: APP_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false

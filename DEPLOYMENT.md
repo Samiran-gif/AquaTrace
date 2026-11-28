@@ -71,6 +71,23 @@ docker run -d \
 
 ---
 
+## Option C: Render Free Docker Web Service (Public Hackathon Demo)
+
+> **Ephemeral Filesystem Warning:** Render's **free** web service tier uses an ephemeral filesystem. Any SQLite data written at runtime (active sessions, created inspections, alert status changes, or added users) **will be lost** whenever the service restarts, spins down from inactivity, or redeploys. On each fresh start, `APP_SEED_ON_STARTUP=true` re-seeds the simulated dataset and `APP_BOOTSTRAP_ADMIN_*` re-provisions the initial admin user.
+
+1. Push your repository to GitHub (or connect it in Render).
+2. In Render, choose **New + -> Blueprint** (uses [render.yaml](render.yaml)) or **New + -> Web Service** with **Docker** runtime and **Free** plan.
+3. Confirm **Health Check Path** is `/health`.
+4. Set the required environment variables in the Render dashboard (do not commit credentials):
+   - `APP_DATABASE_URL=sqlite:////app/data/aquatrace.db`
+   - `APP_SEED_ON_STARTUP=true`
+   - `APP_BOOTSTRAP_ADMIN_USERNAME=<your-demo-admin>`
+   - `APP_BOOTSTRAP_ADMIN_EMAIL=<your-demo-email>`
+   - `APP_BOOTSTRAP_ADMIN_PASSWORD=<strong-password-min-8-chars>`
+5. Deploy. Render automatically supplies `PORT`, and the container binds to `0.0.0.0:$PORT` serving both `/api/v1/*` and the built React SPA.
+
+---
+
 ## Development Mode (Two-Process)
 
 Run backend and Vite dev server separately (Vite proxies `/api` and `/health` to `127.0.0.1:8000`):
