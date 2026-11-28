@@ -1,7 +1,8 @@
 """Pipeline endpoints (SIMULATED data)."""
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.network import (
     PIPELINE_ID_PATTERN,
     ZONE_ID_PATTERN,
@@ -12,7 +13,7 @@ from app.schemas.network import (
 )
 from app.services.network import network_service
 
-router = APIRouter(prefix="/pipelines", tags=["pipelines"])
+router = APIRouter(prefix="/pipelines", tags=["pipelines"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("", response_model=ListResponse[PipelineRead])

@@ -14,6 +14,7 @@ from app.detection.engine import ANOMALY_TYPES, SEVERITIES
 from app.main import create_app
 from app.services.analytics import MISSING_SHARE_WARNING, SUSPECT_SHARE_WARNING, analytics_service
 from app.services.inspections import inspection_service
+from tests.conftest import make_auth_headers
 
 API = "/api/v1/analytics"
 
@@ -21,6 +22,7 @@ API = "/api/v1/analytics"
 @pytest.fixture(scope="module")
 def client():
     with TestClient(create_app()) as c:
+        c.headers.update(make_auth_headers("operator"))
         yield c
 
 

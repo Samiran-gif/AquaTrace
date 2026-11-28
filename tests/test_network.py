@@ -15,7 +15,10 @@ API = "/api/v1"
 
 @pytest.fixture(scope="module")
 def client():
+    from tests.conftest import make_auth_headers
+
     with TestClient(create_app()) as c:
+        c.headers.update(make_auth_headers("operator"))
         yield c
 
 

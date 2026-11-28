@@ -18,11 +18,15 @@ Rules:
 - All timestamps are timezone-aware UTC.
 """
 
-import threading
 from datetime import datetime, timezone
-from itertools import count
+
+from sqlalchemy import delete
+from sqlmodel import Session, select
 
 from app.core.errors import ConflictError, InvalidQueryError, NotFoundError
+from app.db.codec import from_db_utc, to_db_utc
+from app.db.database import db
+from app.db.models import InspectionNoteRow, InspectionRow
 from app.services.detection import DetectionService, detection_service
 from app.services.priority import PriorityService, priority_service
 
@@ -47,21 +51,48 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _to_dict(row: InspectionRow, notes: list[InspectionNoteRow]) -> dict:
+    return {
+        "inspection_id": row.id,
+        "asset_id": row.asset_id,
+        "asset_type": row.asset_type,
+        "zone_id": row.zone_id,
+        "related_detection_ids": list(row.related_detection_ids),
+        "priority_score": row.priority_score,
+        "priority_category": row.priority_category,
+        "priority_snapshot_at": from_db_utc(row.priority_snapshot_at),
+        "title": row.title,
+        "description": row.description,
+        "recommended_action": row.recommended_action,
+        "status": row.status,
+        "created_at": from_db_utc(row.created_at),
+        "updated_at": from_db_utc(row.updated_at),
+        "assigned_to": row.assigned_to,
+        "notes": [{"timestamp": from_db_utc(n.timestamp), "text": n.text} for n in notes],
+        "completed_at": from_db_utc(row.completed_at),
+        "origin": row.origin,
+        "data_source": row.data_source,
+    }
+
+
 class InspectionService:
     def __init__(self, priorities: PriorityService | None = None,
                  detections: DetectionService | None = None) -> None:
         self._priorities = priorities or priority_service
         self._detections = detections or detection_service
-        self._tasks: dict[str, dict] = {}
-        self._ids = count(1)
-        self._lock = threading.RLock()
 
     # ---- helpers -----------------------------------------------------------------
     def reset(self) -> None:
-        """Clear all tasks and restart the ID sequence (intended for tests)."""
-        with self._lock:
-            self._tasks.clear()
-            self._ids = count(1)
+        """Clear all tasks (intended for tests)."""
+        db.init()
+        with db.session() as session:
+            try:
+                session.exec(delete(InspectionNoteRow))
+                session.exec(delete(InspectionRow))
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
 
     def _asset(self, asset_id: str) -> dict:
         """Return the priority record for an existing asset, or raise 404."""
@@ -71,18 +102,31 @@ class InspectionService:
         self._detections._run()
         return sorted(d["detection_id"] for d in self._detections._detections if d["asset_id"] == asset_id)
 
-    def _active_for(self, asset_id: str, exclude: str | None = None) -> str | None:
-        for t in self._tasks.values():
-            if t["asset_id"] == asset_id and t["status"] in ACTIVE and t["inspection_id"] != exclude:
-                return t["inspection_id"]
-        return None
+    @staticmethod
+    def _active_for(session: Session, asset_id: str, exclude: str | None = None) -> str | None:
+        stmt = select(InspectionRow.id).where(
+            InspectionRow.asset_id == asset_id,
+            InspectionRow.status.in_(ACTIVE),
+        )
+        if exclude is not None:
+            stmt = stmt.where(InspectionRow.id != exclude)
+        return session.exec(stmt).first()
 
     @staticmethod
-    def _public(t: dict) -> dict:
-        out = dict(t)
-        out["notes"] = [dict(n) for n in t["notes"]]
-        out["related_detection_ids"] = list(t["related_detection_ids"])
-        return out
+    def _next_id(session: Session) -> str:
+        ids = session.exec(select(InspectionRow.id)).all()
+        max_num = max((int(iid.split("-", 1)[1]) for iid in ids), default=0)
+        return f"INS-{max_num + 1:04d}"
+
+    @staticmethod
+    def _notes_for(session: Session, inspection_id: str) -> list[InspectionNoteRow]:
+        return list(
+            session.exec(
+                select(InspectionNoteRow)
+                .where(InspectionNoteRow.inspection_id == inspection_id)
+                .order_by(InspectionNoteRow.id)
+            ).all()
+        )
 
     # ---- create ------------------------------------------------------------------
     def create(self, *, asset_id: str, title: str | None = None, description: str | None = None,
@@ -102,57 +146,55 @@ class InspectionService:
                     details={"asset_id": asset_id, "detection_ids": unknown})
             refs = unique
 
-        with self._lock:
-            existing = self._active_for(asset_id)
-            if existing:
-                raise ConflictError(
-                    f"Asset {asset_id} already has an active inspection task ({existing})",
-                    details={"inspection_id": existing})
+        with db.session() as session:
+            try:
+                existing = self._active_for(session, asset_id)
+                if existing:
+                    raise ConflictError(
+                        f"Asset {asset_id} already has an active inspection task ({existing})",
+                        details={"inspection_id": existing})
 
-            now = utcnow()
-            score = asset["priority_score"]
-            category = asset["priority_category"]
-            has_score = score is not None
-            inspection_id = f"INS-{next(self._ids):04d}"
-            status = "assigned" if assigned_to else "open"
-            task = {
-                "inspection_id": inspection_id,
-                "asset_id": asset_id,
-                "asset_type": asset["asset_type"],
-                "zone_id": asset["zone_id"],
-                "related_detection_ids": refs,
-                "priority_score": score,
-                "priority_category": category,
-                "priority_snapshot_at": now if (has_score or category) else None,
-                "title": title or f"Inspect {asset_id}",
-                "description": description or "",
-                "recommended_action": asset["recommended_action"],
-                "status": status,
-                "created_at": now,
-                "updated_at": now,
-                "assigned_to": assigned_to,
-                "notes": [],
-                "completed_at": None,
-                "origin": "priority" if refs else "manual",
-                "data_source": "simulated",
-            }
-            self._tasks[inspection_id] = task
-            return self._public(task)
+                now = to_db_utc(utcnow())
+                score = asset["priority_score"]
+                category = asset["priority_category"]
+                has_score = score is not None
+                inspection_id = self._next_id(session)
+                status = "assigned" if assigned_to else "open"
+                row = InspectionRow(
+                    id=inspection_id,
+                    asset_id=asset_id,
+                    asset_type=asset["asset_type"],
+                    zone_id=asset["zone_id"],
+                    related_detection_ids=refs,
+                    priority_score=score,
+                    priority_category=category,
+                    priority_snapshot_at=now if (has_score or category) else None,
+                    title=title or f"Inspect {asset_id}",
+                    description=description or "",
+                    recommended_action=asset["recommended_action"],
+                    status=status,
+                    created_at=now,
+                    updated_at=now,
+                    assigned_to=assigned_to,
+                    completed_at=None,
+                    origin="priority" if refs else "manual",
+                    data_source="simulated",
+                )
+                session.add(row)
+                session.commit()
+                session.refresh(row)
+                return _to_dict(row, [])
+            except Exception:
+                session.rollback()
+                raise
 
     # ---- read ---------------------------------------------------------------------
     def get(self, inspection_id: str) -> dict:
-        with self._lock:
-            t = self._tasks.get(inspection_id)
-            if t is None:
+        with db.session() as session:
+            row = session.get(InspectionRow, inspection_id)
+            if row is None:
                 raise NotFoundError(f"Inspection {inspection_id} not found")
-            return self._public(t)
-
-    @staticmethod
-    def _sort_key(sort: str):
-        if sort == "priority_score":
-            # Unscored tasks sort last regardless of order (handled by caller).
-            return lambda t: (t["priority_score"] is None, t["priority_score"] or 0.0)
-        return lambda t: t[sort]
+            return _to_dict(row, self._notes_for(session, inspection_id))
 
     def list(self, *, asset_id=None, zone_id=None, status=None, priority_category=None,
              sort="created_at", order="desc", limit=DEFAULT_LIMIT, offset=0) -> dict:
@@ -176,22 +218,39 @@ class InspectionService:
             if asset_id not in known:
                 raise NotFoundError(f"Asset {asset_id} not found")
 
-        with self._lock:
-            rows = [t for t in self._tasks.values()
-                    if (asset_id is None or t["asset_id"] == asset_id)
-                    and (zone_id is None or t["zone_id"] == zone_id)
-                    and (status is None or t["status"] == status)
-                    and (priority_category is None or t["priority_category"] == priority_category)]
-            rows.sort(key=lambda t: t["inspection_id"])  # deterministic tie-break
-            if sort == "priority_score":
-                scored = [t for t in rows if t["priority_score"] is not None]
-                unscored = [t for t in rows if t["priority_score"] is None]
-                scored.sort(key=lambda t: t["priority_score"], reverse=(order == "desc"))
-                rows = scored + unscored
-            else:
-                rows.sort(key=lambda t: t[sort], reverse=(order == "desc"))
-            total = len(rows)
-            page = [self._public(t) for t in rows[offset: offset + limit]]
+        with db.session() as session:
+            stmt = select(InspectionRow)
+            if asset_id is not None:
+                stmt = stmt.where(InspectionRow.asset_id == asset_id)
+            if zone_id is not None:
+                stmt = stmt.where(InspectionRow.zone_id == zone_id)
+            if status is not None:
+                stmt = stmt.where(InspectionRow.status == status)
+            if priority_category is not None:
+                stmt = stmt.where(InspectionRow.priority_category == priority_category)
+            db_rows = session.exec(stmt).all()
+            notes_by_id: dict[str, list[InspectionNoteRow]] = {}
+            if db_rows:
+                ids = [r.id for r in db_rows]
+                all_notes = session.exec(
+                    select(InspectionNoteRow)
+                    .where(InspectionNoteRow.inspection_id.in_(ids))
+                    .order_by(InspectionNoteRow.id)
+                ).all()
+                for n in all_notes:
+                    notes_by_id.setdefault(n.inspection_id, []).append(n)
+            rows = [_to_dict(r, notes_by_id.get(r.id, [])) for r in db_rows]
+
+        rows.sort(key=lambda t: t["inspection_id"])  # deterministic tie-break
+        if sort == "priority_score":
+            scored = [t for t in rows if t["priority_score"] is not None]
+            unscored = [t for t in rows if t["priority_score"] is None]
+            scored.sort(key=lambda t: t["priority_score"], reverse=(order == "desc"))
+            rows = scored + unscored
+        else:
+            rows.sort(key=lambda t: t[sort], reverse=(order == "desc"))
+        total = len(rows)
+        page = rows[offset: offset + limit]
         return {"items": page, "count": len(page), "total": total, "limit": limit, "offset": offset,
                 "sort": sort, "order": order, "data_source": "simulated"}
 
@@ -202,15 +261,15 @@ class InspectionService:
         return result
 
     def summary(self) -> dict:
-        with self._lock:
-            rows = list(self._tasks.values())
+        with db.session() as session:
+            rows = session.exec(select(InspectionRow)).all()
         status_counts = {s: 0 for s in STATUSES}
         zones: dict[str, int] = {}
         priorities = {c: 0 for c in PRIORITY_CATEGORIES}
         for t in rows:
-            status_counts[t["status"]] += 1
-            zones[t["zone_id"]] = zones.get(t["zone_id"], 0) + 1
-            key = t["priority_category"] or "insufficient_evidence"
+            status_counts[t.status] += 1
+            zones[t.zone_id] = zones.get(t.zone_id, 0) + 1
+            key = t.priority_category or "insufficient_evidence"
             priorities[key] = priorities.get(key, 0) + 1
         active = sum(status_counts[s] for s in ACTIVE)
         return {
@@ -232,63 +291,70 @@ class InspectionService:
         if status is None and assigned_to is None and not unassign and notes is None:
             raise InvalidQueryError("No permitted fields supplied")
 
-        with self._lock:
-            t = self._tasks.get(inspection_id)
-            if t is None:
-                raise NotFoundError(f"Inspection {inspection_id} not found")
-            if t["status"] == "cancelled":
-                raise ConflictError(f"Inspection {inspection_id} is cancelled and cannot be changed",
-                                    details={"status": "cancelled"})
+        with db.session() as session:
+            try:
+                row = session.get(InspectionRow, inspection_id)
+                if row is None:
+                    raise NotFoundError(f"Inspection {inspection_id} not found")
+                if row.status == "cancelled":
+                    raise ConflictError(f"Inspection {inspection_id} is cancelled and cannot be changed",
+                                        details={"status": "cancelled"})
 
-            now = utcnow()
-            if status is not None and status != t["status"]:
-                if status not in TRANSITIONS[t["status"]]:
-                    raise ConflictError(
-                        f"Invalid transition {t['status']} -> {status}",
-                        details={"from": t["status"], "to": status,
-                                 "allowed": list(TRANSITIONS[t["status"]])})
-                # Any transition into an ACTIVE state (including reopening a completed task)
-                # must not create a second active task for the same asset.
-                if status in ACTIVE and t["status"] not in ACTIVE:
-                    holder = self._active_for(t["asset_id"], exclude=inspection_id)
-                    if holder:
+                now = to_db_utc(utcnow())
+                if status is not None and status != row.status:
+                    if status not in TRANSITIONS[row.status]:
                         raise ConflictError(
-                            f"Asset {t['asset_id']} already has an active inspection task ({holder})",
-                            details={"inspection_id": holder})
+                            f"Invalid transition {row.status} -> {status}",
+                            details={"from": row.status, "to": status,
+                                     "allowed": list(TRANSITIONS[row.status])})
+                    # Any transition into an ACTIVE state (including reopening a completed task)
+                    # must not create a second active task for the same asset.
+                    if status in ACTIVE and row.status not in ACTIVE:
+                        holder = self._active_for(session, row.asset_id, exclude=inspection_id)
+                        if holder:
+                            raise ConflictError(
+                                f"Asset {row.asset_id} already has an active inspection task ({holder})",
+                                details={"inspection_id": holder})
 
-            # Resolve the FINAL assignee and status first, then validate once.
-            new_assignee = t["assigned_to"]
-            if assigned_to is not None:
-                new_assignee = assigned_to
-            if unassign:
-                new_assignee = None
-            final_status = status if status is not None else t["status"]
-            if final_status == "assigned" and not new_assignee and status == "assigned":
-                raise InvalidQueryError("Status 'assigned' requires assigned_to")
-            if final_status == "completed" and not new_assignee:
-                # Completion requires someone to have carried the work out.
-                raise InvalidQueryError("Completing a task requires an assignee")
-            if t["status"] == "completed" and (unassign or assigned_to is not None) and final_status == "completed":
-                raise ConflictError("Completed tasks cannot be reassigned; reopen the task first",
-                                    details={"status": "completed"})
+                # Resolve the FINAL assignee and status first, then validate once.
+                new_assignee = row.assigned_to
+                if assigned_to is not None:
+                    new_assignee = assigned_to
+                if unassign:
+                    new_assignee = None
+                final_status = status if status is not None else row.status
+                if final_status == "assigned" and not new_assignee and status == "assigned":
+                    raise InvalidQueryError("Status 'assigned' requires assigned_to")
+                if final_status == "completed" and not new_assignee:
+                    # Completion requires someone to have carried the work out.
+                    raise InvalidQueryError("Completing a task requires an assignee")
+                if row.status == "completed" and (unassign or assigned_to is not None) and final_status == "completed":
+                    raise ConflictError("Completed tasks cannot be reassigned; reopen the task first",
+                                        details={"status": "completed"})
 
-            if status is not None and status != t["status"]:
-                if status == "completed":
-                    t["completed_at"] = now
-                elif t["status"] == "completed":  # reopen
-                    t["completed_at"] = None
-                t["status"] = status
-            if assigned_to is not None or unassign:
-                t["assigned_to"] = new_assignee
-                if t["status"] == "open" and new_assignee:
-                    t["status"] = "assigned"
-                elif t["status"] == "assigned" and not new_assignee:
-                    t["status"] = "open"
+                if status is not None and status != row.status:
+                    if status == "completed":
+                        row.completed_at = now
+                    elif row.status == "completed":  # reopen
+                        row.completed_at = None
+                    row.status = status
+                if assigned_to is not None or unassign:
+                    row.assigned_to = new_assignee
+                    if row.status == "open" and new_assignee:
+                        row.status = "assigned"
+                    elif row.status == "assigned" and not new_assignee:
+                        row.status = "open"
 
-            if notes is not None:
-                t["notes"].append({"timestamp": now, "text": notes})
-            t["updated_at"] = now
-            return self._public(t)
+                if notes is not None:
+                    session.add(InspectionNoteRow(inspection_id=inspection_id, timestamp=now, text=notes))
+                row.updated_at = now
+                session.add(row)
+                session.commit()
+                session.refresh(row)
+                return _to_dict(row, self._notes_for(session, inspection_id))
+            except Exception:
+                session.rollback()
+                raise
 
 
 inspection_service = InspectionService()

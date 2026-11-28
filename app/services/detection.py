@@ -1,14 +1,20 @@
 """Detection query service (SIMULATED data). Routers call this; no logic lives in routes.
 
-Detections are computed once per service instance from the shared simulated sensor dataset
-and cached. The engine is deterministic, so the cached result is identical on every run.
+Detections and data-quality issues are computed deterministically from the simulated sensor dataset
+and persisted in SQLite (when using the default DB-backed sensor service and default config).
 """
 
 from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
 
+from sqlalchemy import delete, func
+from sqlmodel import select
+
 from app.core.errors import InvalidQueryError, NotFoundError
+from app.db.codec import from_db_utc, to_db_utc
+from app.db.database import db
+from app.db.models import DataQualityIssueRow, DetectionRow
 from app.detection.config import DEFAULT_CONFIG, DetectionConfig, config_fingerprint
 from app.detection.engine import ANOMALY_TYPES, ENGINE_VERSION, METHODS, SEVERITIES, evaluate_sensor
 from app.services.sensors import MAX_LIMIT, MAX_RANGE, SensorService, sensor_service, to_utc
@@ -17,17 +23,56 @@ DEFAULT_LIMIT = 100
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
+def _row_to_detection(row: DetectionRow) -> dict:
+    return {
+        "detection_id": row.id,
+        "sensor_id": row.sensor_id,
+        "asset_id": row.asset_id,
+        "zone_id": row.zone_id,
+        "scope": row.scope,
+        "timestamp": from_db_utc(row.timestamp),
+        "anomaly_type": row.anomaly_type,
+        "severity": row.severity,
+        "method": row.method,
+        "score": row.score,
+        "observed_value": row.observed_value,
+        "unit": row.unit,
+        "baseline": dict(row.baseline),
+        "explanation": row.explanation,
+        "data_quality": row.data_quality,
+        "data_source": row.data_source,
+        "needs_inspection": row.needs_inspection,
+        "persistent": row.persistent,
+        "run_length": row.run_length,
+        "run_start": from_db_utc(row.run_start),
+        "run_end": from_db_utc(row.run_end),
+    }
+
+
+def _row_to_issue(row: DataQualityIssueRow) -> dict:
+    return {
+        "issue_id": row.id,
+        "sensor_id": row.sensor_id,
+        "asset_id": row.asset_id,
+        "zone_id": row.zone_id,
+        "timestamp": from_db_utc(row.timestamp),
+        "quality": row.quality,
+        "issue": row.issue,
+        "excluded_from_evidence": row.excluded_from_evidence,
+        "data_source": row.data_source,
+    }
+
+
 class DetectionService:
     def __init__(self, sensors: SensorService | None = None, config: DetectionConfig = DEFAULT_CONFIG) -> None:
+        self._use_db = sensors is None and config == DEFAULT_CONFIG
         self._sensors = sensors or sensor_service
         self._config = config
         self._detections: list[dict] | None = None
         self._issues: list[dict] | None = None
 
-    # ---- computation ------------------------------------------------------------
-    def _run(self) -> None:
-        if self._detections is not None:
-            return
+    # ---- computation & persistence ----------------------------------------------
+    def _compute(self) -> tuple[list[dict], list[dict]]:
         detections: list[dict] = []
         issues: list[dict] = []
         data = self._sensors.data
@@ -36,7 +81,121 @@ class DetectionService:
             detections.extend(found)
             issues.extend(quality)
         detections.sort(key=lambda d: (d["timestamp"], d["sensor_id"], d["detection_id"]))
+        return detections, issues
+
+    def _persist(self, detections: list[dict], issues: list[dict]) -> None:
+        fp = config_fingerprint(self._config)
+        with db.session() as session:
+            try:
+                session.exec(delete(DetectionRow))
+                session.exec(delete(DataQualityIssueRow))
+                for d in detections:
+                    session.add(DetectionRow(
+                        id=d["detection_id"],
+                        sensor_id=d["sensor_id"],
+                        asset_id=d["asset_id"],
+                        zone_id=d["zone_id"],
+                        scope=d["scope"],
+                        timestamp=to_db_utc(d["timestamp"]),
+                        anomaly_type=d["anomaly_type"],
+                        severity=d["severity"],
+                        method=d["method"],
+                        score=d["score"],
+                        observed_value=d["observed_value"],
+                        unit=d["unit"],
+                        baseline=dict(d["baseline"]),
+                        explanation=d["explanation"],
+                        data_quality=d["data_quality"],
+                        data_source=d["data_source"],
+                        needs_inspection=d["needs_inspection"],
+                        persistent=d["persistent"],
+                        run_length=d["run_length"],
+                        run_start=to_db_utc(d["run_start"]) if d["run_start"] else None,
+                        run_end=to_db_utc(d["run_end"]) if d["run_end"] else None,
+                        engine_version=ENGINE_VERSION,
+                        config_fingerprint=fp,
+                    ))
+                for i in issues:
+                    session.add(DataQualityIssueRow(
+                        id=i["issue_id"],
+                        sensor_id=i["sensor_id"],
+                        asset_id=i["asset_id"],
+                        zone_id=i["zone_id"],
+                        timestamp=to_db_utc(i["timestamp"]),
+                        quality=i["quality"],
+                        issue=i["issue"],
+                        excluded_from_evidence=i["excluded_from_evidence"],
+                        data_source=i["data_source"],
+                        config_fingerprint=fp,
+                    ))
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+
+    def _load_from_db(self) -> tuple[list[dict], list[dict]] | None:
+        fp = config_fingerprint(self._config)
+        with db.session() as session:
+            det_count = session.exec(
+                select(func.count()).select_from(DetectionRow).where(DetectionRow.config_fingerprint == fp)
+            ).one()
+            iss_count = session.exec(
+                select(func.count()).select_from(DataQualityIssueRow).where(DataQualityIssueRow.config_fingerprint == fp)
+            ).one()
+            if det_count == 0 and iss_count == 0:
+                return None
+            det_rows = session.exec(
+                select(DetectionRow)
+                .where(DetectionRow.config_fingerprint == fp)
+                .order_by(DetectionRow.timestamp, DetectionRow.sensor_id, DetectionRow.id)
+            ).all()
+            iss_rows = session.exec(
+                select(DataQualityIssueRow)
+                .where(DataQualityIssueRow.config_fingerprint == fp)
+                .order_by(DataQualityIssueRow.sensor_id, DataQualityIssueRow.timestamp, DataQualityIssueRow.id)
+            ).all()
+            return [_row_to_detection(r) for r in det_rows], [_row_to_issue(r) for r in iss_rows]
+
+    def _run(self, *, force_recompute: bool = False) -> None:
+        if self._detections is not None and not force_recompute:
+            return
+        if not self._use_db:
+            self._detections, self._issues = self._compute()
+            return
+        db.init()
+        if not force_recompute:
+            loaded = self._load_from_db()
+            if loaded is not None:
+                self._detections, self._issues = loaded
+                return
+        detections, issues = self._compute()
+        self._persist(detections, issues)
         self._detections, self._issues = detections, issues
+
+    def ensure_persisted(self) -> dict:
+        """Ensure detections and quality issues are computed and persisted in SQLite."""
+        if self._use_db:
+            self.reset_cache()
+        self._run()
+        return {
+            "detections": len(self._detections or []),
+            "data_quality_issues": len(self._issues or []),
+            **self.config_info,
+        }
+
+    def recompute(self) -> dict:
+        """Recompute detections from current DB readings and replace persisted rows atomically."""
+        self._run(force_recompute=True)
+        return {
+            "detections": len(self._detections or []),
+            "data_quality_issues": len(self._issues or []),
+            **self.config_info,
+        }
+
+    def reset_cache(self) -> None:
+        """Clear in-process cache so the next read reloads from SQLite."""
+        self._detections = None
+        self._issues = None
 
     @property
     def config_info(self) -> dict:

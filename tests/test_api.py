@@ -5,12 +5,14 @@ from fastapi.testclient import TestClient
 
 from app.core.store import item_store
 from app.main import create_app
+from tests.conftest import make_auth_headers
 
 
 @pytest.fixture
 def client():
     item_store.clear()
     with TestClient(create_app()) as c:
+        c.headers.update(make_auth_headers("operator"))
         yield c
     item_store.clear()
 
@@ -116,7 +118,6 @@ def test_cors_rejects_unknown_origin(client):
     "method,path",
     [
         ("post", "/api/v1/auth/register"),
-        ("post", "/api/v1/auth/login"),
         ("post", "/api/v1/auth/refresh"),
         ("post", "/api/v1/files"),
         ("get", "/api/v1/files/abc"),

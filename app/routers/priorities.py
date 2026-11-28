@@ -5,13 +5,14 @@ Route order matters: /priorities/summary is declared before /priorities/{asset_i
 
 from typing import Literal
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.network import ZONE_ID_PATTERN
 from app.schemas.priorities import PriorityDetail, PriorityList, PrioritySummary, ZonePriorityList
 from app.services.priority import DEFAULT_LIMIT, MAX_LIMIT, priority_service
 
-router = APIRouter(tags=["priorities"])
+router = APIRouter(tags=["priorities"], dependencies=[Depends(get_current_user)])
 
 ASSET_ID_PATTERN = r"^(ND|PL)-\d{3}$"
 AssetType = Literal["node", "pipeline"]

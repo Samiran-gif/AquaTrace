@@ -114,3 +114,16 @@ Item fields: `name` (1–100 chars, required on create), `description` (≤500 c
 
 - Phase 1 storage is in-memory and resets on restart. A database layer is planned for Phase 2.
 - CORS allows credentials, the methods GET/POST/PUT/PATCH/DELETE/OPTIONS, and the headers Authorization, Content-Type, and X-Request-ID.
+
+## Deployment & Hackathon Demo
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for full local and Docker deployment instructions.
+
+Quick single-origin startup (after building `frontend/dist`):
+
+```powershell
+npm --prefix frontend run build
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+AquaTrace operates on **simulated** municipal water-network data.

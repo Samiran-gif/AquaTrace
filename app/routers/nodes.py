@@ -1,7 +1,8 @@
 """Network node endpoints (SIMULATED data)."""
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 
+from app.core.auth_deps import get_current_user
 from app.schemas.network import (
     NODE_ID_PATTERN,
     ZONE_ID_PATTERN,
@@ -12,7 +13,7 @@ from app.schemas.network import (
 )
 from app.services.network import network_service
 
-router = APIRouter(prefix="/nodes", tags=["nodes"])
+router = APIRouter(prefix="/nodes", tags=["nodes"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("", response_model=ListResponse[NodeRead])
