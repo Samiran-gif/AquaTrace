@@ -40,9 +40,8 @@ export interface HealthResponse {
 }
 
 export interface RecordMetadata {
-  data_source: string;
-  simulated: boolean;
-  last_updated: string;
+  data_source: "simulated";
+  notes?: string | null;
 }
 
 export interface ZoneRead {
@@ -350,7 +349,7 @@ export interface InspectionList {
 
 export interface InspectionSummary {
   total_tasks: number;
-  status_distribution: Record<InspectionStatus, number>;
+  status_distribution: Record<string, number>;
   zone_distribution: Record<string, number>;
   priority_distribution: Record<string, number>;
   active_count: number;

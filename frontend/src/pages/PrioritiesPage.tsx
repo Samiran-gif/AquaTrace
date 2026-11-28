@@ -128,6 +128,8 @@ export function PrioritiesPage() {
         </div>
       </div>
 
+      {zonesQ.isError && <ErrorState error={zonesQ.error} onRetry={zonesQ.refetch} />}
+
       {summary && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <KpiCard label="Prioritized Assets" value={summary.total_prioritized_assets} accent="sky" />
@@ -170,11 +172,19 @@ export function PrioritiesPage() {
               {items.map((item) => (
                 <tr
                   key={item.asset_id}
+                  tabIndex={0}
                   onClick={() => {
                     createMutation.reset();
                     setSelectedAssetId(item.asset_id);
                   }}
-                  className="cursor-pointer hover:bg-slate-50"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      createMutation.reset();
+                      setSelectedAssetId(item.asset_id);
+                    }
+                  }}
+                  className="cursor-pointer hover:bg-slate-50 focus:bg-sky-50 focus:outline-none"
                 >
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-800">
                     {item.asset_id}{" "}

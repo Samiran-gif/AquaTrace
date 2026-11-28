@@ -135,6 +135,8 @@ export function DetectionsPage() {
         </div>
       </div>
 
+      {zonesQ.isError && <ErrorState error={zonesQ.error} onRetry={zonesQ.refetch} />}
+
       {summary && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="lg:col-span-7 grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -185,8 +187,15 @@ export function DetectionsPage() {
               {items.map((d) => (
                 <tr
                   key={d.detection_id}
+                  tabIndex={0}
                   onClick={() => setSelectedId(d.detection_id)}
-                  className="cursor-pointer hover:bg-slate-50"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(d.detection_id);
+                    }
+                  }}
+                  className="cursor-pointer hover:bg-slate-50 focus:bg-sky-50 focus:outline-none"
                 >
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-800">
                     {d.detection_id}

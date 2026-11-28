@@ -48,6 +48,7 @@ export function NetworkMapPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [colorBy, setColorBy] = useState<"status" | "priority">("status");
   const [selected, setSelected] = useState<MapFeature | null>(null);
+  const [tileError, setTileError] = useState(false);
 
   const zonesQ = useQuery({ queryKey: ["zones"], queryFn: () => api.listZones() });
   const mapQ = useQuery({
@@ -158,6 +159,18 @@ export function NetworkMapPage() {
           <span>Nodes: {mapData.counts.nodes}</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-slate-600">
+          {colorBy === "priority" && prioritiesQ.isLoading && (
+            <span className="text-sky-700">Loading priority colors…</span>
+          )}
+          {colorBy === "priority" && prioritiesQ.isError && (
+            <button
+              type="button"
+              onClick={() => prioritiesQ.refetch()}
+              className="text-amber-700 underline hover:text-amber-900"
+            >
+              Priority colors unavailable (retry)
+            </button>
+          )}
           {Object.entries(colorBy === "status" ? STATUS_COLORS : PRIORITY_COLORS).map(
             ([label, color]) => (
               <span key={label} className="inline-flex items-center gap-1.5 capitalize">
@@ -168,6 +181,12 @@ export function NetworkMapPage() {
           )}
         </div>
       </div>
+
+      {tileError && (
+        <div className="rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs text-slate-600">
+          Base map tiles are unavailable offline; simulated GeoJSON layers remain interactive.
+        </div>
+      )}
 
       {mapData.features.length === 0 ? (
         <EmptyState title="No network features match the current filters" />
@@ -182,6 +201,7 @@ export function NetworkMapPage() {
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              eventHandlers={{ tileerror: () => setTileError(true) }}
             />
             <FitBbox bbox={mapData.bbox} />
 

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { DisclaimerBanner, EmptyState, ErrorState, LoadingState } from "../components/ui/States";
+import { DetailDrawer, DisclaimerBanner, EmptyState, ErrorState, LoadingState } from "../components/ui/States";
 import { OverviewPage } from "../pages/OverviewPage";
 import { PrioritiesPage } from "../pages/PrioritiesPage";
 import { InspectionsPage } from "../pages/InspectionsPage";
@@ -43,6 +43,18 @@ describe("Shared UI states", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes DetailDrawer on Escape key press", async () => {
+    const onClose = vi.fn();
+    render(
+      <DetailDrawer open title="Test Drawer" onClose={onClose}>
+        <p>Drawer body</p>
+      </DetailDrawer>,
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -473,7 +485,7 @@ describe("DetectionsPage, SensorsPage & AnalyticsPage", () => {
           unit: "kPa",
           status: "operational",
           installation: { installed_on: "2022-01-01", model: "PT-100", calibration_due: "2027-01-01" },
-          metadata: { data_source: "simulated", simulated: true, last_updated: "2026-11-25T00:00:00Z" },
+          metadata: { data_source: "simulated", notes: null },
         },
       ],
       count: 1,
@@ -488,7 +500,7 @@ describe("DetectionsPage, SensorsPage & AnalyticsPage", () => {
       unit: "kPa",
       status: "operational",
       installation: { installed_on: "2022-01-01", model: "PT-100", calibration_due: "2027-01-01" },
-      metadata: { data_source: "simulated", simulated: true, last_updated: "2026-11-25T00:00:00Z" },
+      metadata: { data_source: "simulated", notes: null },
     });
     vi.spyOn(api, "getSensorReadings").mockResolvedValueOnce({
       items: [
@@ -575,5 +587,252 @@ describe("DetectionsPage, SensorsPage & AnalyticsPage", () => {
     });
     expect(screen.getByText("fp-det")).toBeInTheDocument();
     expect(screen.getByText("Simulated dataset: all insights describe fictional data.")).toBeInTheDocument();
+  });
+
+  it("paginates detections and resets offset when a filter changes", async () => {
+    vi.spyOn(api, "listZones").mockResolvedValue({ items: [], count: 0, data_source: "simulated" });
+    vi.spyOn(api, "getDetectionSummary").mockResolvedValue({
+      total_detections: 150,
+      by_severity: { high: 150 },
+      by_anomaly_type: {},
+      by_method: {},
+      needs_inspection: 150,
+      persistent: 0,
+      affected_zones: [],
+      affected_sensors: [],
+      data_quality: { total_issues: 0, excluded_from_evidence: 0, by_issue: {}, by_sensor: {} },
+      scope_note: "Simulated",
+      engine_version: "phase4.1",
+      config_fingerprint: "abc",
+      data_source: "simulated",
+    });
+    const makeDet = (id: string) => ({
+      detection_id: id,
+      sensor_id: "SN-FL-001",
+      asset_id: "PL-001",
+      zone_id: "ZN-01",
+      scope: "sensor" as const,
+      timestamp: "2026-11-27T02:00:00Z",
+      anomaly_type: "flow_surge" as const,
+      severity: "high" as const,
+      method: "rule" as const,
+      score: 1.5,
+      observed_value: 48,
+      unit: "L/s",
+      baseline: { type: "rolling_median" as const, value: 12, scale: 1.2, neighbours: 16, limit: 35 },
+      explanation: "Flow surge",
+      data_quality: "good" as const,
+      data_source: "simulated" as const,
+      needs_inspection: true,
+      persistent: false,
+      run_length: 1,
+      run_start: null,
+      run_end: null,
+    });
+    const listSpy = vi.spyOn(api, "listDetections").mockImplementation(async (params) => {
+      const offset = params?.offset ?? 0;
+      return {
+        items: [makeDet(offset === 0 ? "DT-SN-FL-001-0001" : "DT-SN-FL-001-0101")],
+        count: 1,
+        total: 150,
+        limit: 100,
+        offset,
+        engine_version: "phase4.1",
+        config_fingerprint: "abc",
+        data_source: "simulated",
+      };
+    });
+
+    render(wrap(<DetectionsPage />));
+
+    await waitFor(() => {
+      expect(screen.getByText("DT-SN-FL-001-0001")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100 }));
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0 }));
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100 }));
+    });
+    await userEvent.selectOptions(screen.getByLabelText("Filter detections by severity"), "high");
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(expect.objectContaining({ severity: "high", offset: 0 }));
+    });
+  });
+
+  it("supports unassigning and adding notes to an inspection, and syncs default create asset", async () => {
+    vi.spyOn(api, "listZones").mockRejectedValueOnce(new ApiError(500, "zones_err", "Zones unavailable"));
+    vi.spyOn(api, "listPriorities").mockResolvedValue({
+      items: [
+        {
+          asset_id: "ND-005",
+          asset_type: "node",
+          zone_id: "ZN-02",
+          asset_status: "operational",
+          priority_score: 70,
+          priority_category: "high",
+          contributing_detection_count: 1,
+          contributing_detection_ids: [],
+          distinct_evidence_count: 1,
+          evidence_summary: "",
+          data_quality_summary: { usable_readings: 280, total_readings: 288, issues: 0, excluded_from_evidence: 0, by_issue: {} },
+          recommended_action: "",
+          evidence_strength: "full",
+          is_inspection_candidate: true,
+          data_source: "simulated",
+        },
+      ],
+      count: 1,
+      total: 1,
+      limit: 500,
+      offset: 0,
+      sort: "priority_score",
+      order: "desc",
+      engine_version: "phase5.1",
+      detection_config_fingerprint: "a",
+      priority_config_fingerprint: "b",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "getInspectionSummary").mockResolvedValue({
+      total_tasks: 1,
+      status_distribution: { open: 0, assigned: 1, in_progress: 0, completed: 0, cancelled: 0 },
+      zone_distribution: { "ZN-02": 1 },
+      priority_distribution: { high: 1 },
+      active_count: 1,
+      completed_count: 0,
+      cancelled_count: 0,
+      scope_note: "Simulated",
+      data_source: "simulated",
+    });
+    const assignedTask = {
+      inspection_id: "INS-0002",
+      asset_id: "ND-005",
+      asset_type: "node" as const,
+      zone_id: "ZN-02",
+      related_detection_ids: [],
+      priority_score: 70,
+      priority_category: "high" as const,
+      priority_snapshot_at: "2026-11-29T00:00:00Z",
+      title: "Inspect ND-005",
+      description: "",
+      recommended_action: "Check valve",
+      status: "assigned" as const,
+      created_at: "2026-11-29T00:00:00Z",
+      updated_at: "2026-11-29T00:00:00Z",
+      assigned_to: "crew-north",
+      notes: [],
+      completed_at: null,
+      origin: "priority" as const,
+      data_source: "simulated" as const,
+    };
+    vi.spyOn(api, "listInspections").mockResolvedValue({
+      items: [assignedTask],
+      count: 1,
+      total: 1,
+      limit: 200,
+      offset: 0,
+      sort: "created_at",
+      order: "desc",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "getInspection").mockResolvedValue(assignedTask);
+    const updateSpy = vi.spyOn(api, "updateInspection").mockResolvedValue(assignedTask);
+
+    render(wrap(<InspectionsPage />));
+
+    await waitFor(() => {
+      expect(screen.getByText("INS-0002")).toBeInTheDocument();
+    });
+    // Zone-filter error banner is surfaced
+    expect(screen.getByText("Zones unavailable")).toBeInTheDocument();
+
+    // Create form syncs default asset to ND-005 (first returned asset)
+    await userEvent.click(screen.getByRole("button", { name: /New Inspection/i }));
+    const assetSelect = screen.getByLabelText("Asset") as HTMLSelectElement;
+    expect(assetSelect.value).toBe("ND-005");
+
+    // Open drawer and test Unassign + Save Note
+    await userEvent.click(screen.getByText("INS-0002"));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Unassign" })).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Unassign" }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith("INS-0002", { unassign: true });
+    });
+
+    await userEvent.type(screen.getByPlaceholderText("Operational note..."), "Valve checked");
+    await userEvent.click(screen.getByRole("button", { name: "Save Note" }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith("INS-0002", { notes: "Valve checked" });
+    });
+  });
+
+  it("updates analytics trends when zone filter changes", async () => {
+    vi.spyOn(api, "getAnalyticsOverview").mockResolvedValue({
+      assets: { nodes: 12, pipelines: 17, total: 29 },
+      zones: { total: 1 },
+      sensors: { total: 6, by_type: {}, by_status: {} },
+      readings: { total: 100, by_quality: { good: 100, suspect: 0, bad: 0, missing: 0 }, usable_share: 1 },
+      anomalies: { total: 2, by_type: {}, by_severity: {}, by_method: {}, data_quality_issues: 0 },
+      priorities: { total_assets: 29, by_category: {} },
+      inspections: { total: 0, by_status: {} },
+      engine: { detection_config_fingerprint: "fp-det", priority_config_fingerprint: "fp-pri" },
+      generated_from: "simulated",
+      note: "Simulated",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "getAnalyticsZones").mockResolvedValue({
+      items: [
+        {
+          zone_id: "ZN-01",
+          assets: { nodes: 4, pipelines: 6, total: 10 },
+          sensors: { total: 6, by_type: {}, by_status: {}, assets_with_sensor: 6, coverage_share: 0.6 },
+          readings: { total: 100, by_quality: { good: 100, suspect: 0, bad: 0, missing: 0 }, usable_share: 1 },
+          anomalies: { total: 2, by_type: {}, by_severity: {}, data_quality_issues: 0 },
+          priorities: { total_assets: 10, by_category: {}, inspection_candidates: 1 },
+          inspections: { total: 0, by_status: {} },
+        },
+      ],
+      count: 1,
+      generated_from: "simulated",
+      note: "Simulated",
+      data_source: "simulated",
+    });
+    const trendsSpy = vi.spyOn(api, "getAnalyticsTrends").mockResolvedValue({
+      bucket: "day",
+      range: { start: null, end: null },
+      filters: { zone_id: null, sensor_id: null },
+      anomaly_trend: [],
+      reading_quality_trend: [],
+      inspection_completion_trend: { series: [], total_completed_in_range: 0, note: "Empty" },
+      generated_from: "simulated",
+      note: "Simulated",
+      data_source: "simulated",
+    });
+    vi.spyOn(api, "getAnalyticsInsights").mockResolvedValue({
+      count: 0,
+      items: [],
+      limitations: [],
+      thresholds: { zone_detection_share: 0.5, missing_share: 0.02, suspect_share: 0.01 },
+      generated_from: "simulated",
+      data_source: "simulated",
+    });
+
+    render(wrap(<AnalyticsPage />));
+
+    await waitFor(() => {
+      expect(screen.getByText("Operational Analytics")).toBeInTheDocument();
+    });
+    await userEvent.selectOptions(screen.getByRole("combobox"), "ZN-01");
+    await waitFor(() => {
+      expect(trendsSpy).toHaveBeenLastCalledWith({ zone_id: "ZN-01" });
+    });
   });
 });

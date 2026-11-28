@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -31,7 +31,7 @@ export function InspectionsPage() {
   const [showCreate, setShowCreate] = useState(false);
 
   // Create form state
-  const [newAssetId, setNewAssetId] = useState("PL-001");
+  const [newAssetId, setNewAssetId] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newAssignee, setNewAssignee] = useState("");
@@ -47,6 +47,30 @@ export function InspectionsPage() {
     queryKey: ["priorities", "assets-select"],
     queryFn: () => api.listPriorities({ limit: 500 }),
   });
+
+  useEffect(() => {
+    const items = assetsQ.data?.items ?? [];
+    if (items.length > 0 && !items.some((a) => a.asset_id === newAssetId)) {
+      setNewAssetId(items[0].asset_id);
+    }
+  }, [assetsQ.data, newAssetId]);
+
+  useEffect(() => {
+    setNoteText("");
+    setAssigneeInput("");
+  }, [selectedId]);
+
+  const setSelectedParam = (id: string | null) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (id) {
+        next.set("selected", id);
+      } else {
+        next.delete("selected");
+      }
+      return next;
+    });
+  };
   const summaryQ = useQuery({ queryKey: ["inspections", "summary"], queryFn: api.getInspectionSummary });
   const listQ = useQuery({
     queryKey: ["inspections", "list", zoneFilter, statusFilter],
@@ -77,7 +101,7 @@ export function InspectionsPage() {
       setNewTitle("");
       setNewDescription("");
       setNewAssignee("");
-      setSearchParams({ selected: created.inspection_id });
+      setSelectedParam(created.inspection_id);
     },
   });
 
@@ -153,6 +177,8 @@ export function InspectionsPage() {
         </div>
       </div>
 
+      {zonesQ.isError && <ErrorState error={zonesQ.error} onRetry={zonesQ.refetch} />}
+
       {summary && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <KpiCard label="Total Tasks" value={summary.total_tasks} accent="sky" />
@@ -178,14 +204,20 @@ export function InspectionsPage() {
         >
           <h3 className="text-sm font-semibold text-slate-800">Create Planned Inspection Task</h3>
           {createMut.isError && <ErrorState error={createMut.error} />}
+          {assetsQ.isError && <ErrorState error={assetsQ.error} onRetry={assetsQ.refetch} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="space-y-1">
               <span className="font-medium text-slate-600">Asset</span>
               <select
                 value={newAssetId}
                 onChange={(e) => setNewAssetId(e.target.value)}
-                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                disabled={assetsQ.isLoading || (assetsQ.data?.items ?? []).length === 0}
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 disabled:bg-slate-100"
               >
+                {assetsQ.isLoading && <option value="">Loading assets...</option>}
+                {!assetsQ.isLoading && (assetsQ.data?.items ?? []).length === 0 && (
+                  <option value="">No assets available</option>
+                )}
                 {(assetsQ.data?.items ?? []).map((a) => (
                   <option key={a.asset_id} value={a.asset_id}>
                     {a.asset_id} ({a.zone_id} · {a.priority_category})
@@ -233,7 +265,7 @@ export function InspectionsPage() {
             </button>
             <button
               type="submit"
-              disabled={createMut.isPending}
+              disabled={createMut.isPending || !newAssetId}
               className="rounded bg-sky-700 px-3 py-1.5 font-medium text-white hover:bg-sky-800 disabled:opacity-50"
             >
               {createMut.isPending ? "Creating..." : "Create Task"}
@@ -265,11 +297,19 @@ export function InspectionsPage() {
               {items.map((t) => (
                 <tr
                   key={t.inspection_id}
+                  tabIndex={0}
                   onClick={() => {
                     updateMut.reset();
-                    setSearchParams({ selected: t.inspection_id });
+                    setSelectedParam(t.inspection_id);
                   }}
-                  className="cursor-pointer hover:bg-slate-50"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      updateMut.reset();
+                      setSelectedParam(t.inspection_id);
+                    }
+                  }}
+                  className="cursor-pointer hover:bg-slate-50 focus:bg-sky-50 focus:outline-none"
                 >
                   <td className="px-4 py-2.5 font-mono font-semibold text-sky-800">
                     {t.inspection_id}
@@ -303,7 +343,7 @@ export function InspectionsPage() {
 
       <DetailDrawer
         open={Boolean(selectedId)}
-        onClose={() => setSearchParams({})}
+        onClose={() => setSelectedParam(null)}
         title={selectedId ? `Inspection ${selectedId}` : ""}
         subtitle="Planned work task (no inspection findings recorded)"
       >
