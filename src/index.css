@@ -1,0 +1,43 @@
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+
+  --color-deep: #142d30;
+  --color-teal-2: #1e4143;
+  --color-accent: #258a91;
+  --color-bg: #e9f0ed;
+  --color-surface: #ffffff;
+  --color-ink: #26343a;
+  --color-muted: #718078;
+  --color-line: #dce5e0;
+  --color-success: #26966d;
+  --color-warning: #d69a3b;
+  --color-critical: #d45b50;
+  --color-info: #468db5;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-bg text-ink text-[13px] leading-5 antialiased;
+  }
+
+  h1 {
+    @apply text-[26px] leading-tight font-semibold tracking-tight text-deep;
+  }
+
+  h2 {
+    @apply text-[18px] leading-tight font-semibold text-deep;
+  }
+
+  h3 {
+    @apply text-[15px] font-semibold text-deep;
+  }
+}
