@@ -34,7 +34,7 @@ const NAV_GROUPS: { heading: string; items: NavItem[] }[] = [
   {
     heading: 'Overview',
     items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/network', label: 'City Network', icon: MapIcon },
     ],
   },
@@ -65,7 +65,7 @@ const NAV_GROUPS: { heading: string; items: NavItem[] }[] = [
 ]
 
 const PAGE_TITLES: Record<string, string> = {
-  '/': 'Dashboard',
+  '/dashboard': 'Dashboard',
   '/network': 'City Network',
   '/pipelines': 'Pipeline Intelligence',
   '/buildings': 'Building Wastage',
@@ -158,8 +158,8 @@ function Header({ onMenu }: { onMenu: () => void }) {
       </button>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[11px] text-muted">
-          <Link to="/" className="hover:text-accent">AquaTrace</Link>
-          {pathname !== '/' && <span> / {title}</span>}
+          <Link to="/dashboard" className="hover:text-accent">AquaTrace</Link>
+          {pathname !== '/dashboard' && <span> / {title}</span>}
         </p>
         <p className="truncate text-[14px] font-semibold text-deep">{title}</p>
       </div>

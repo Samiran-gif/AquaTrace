@@ -2,8 +2,8 @@ import { createBrowserRouter } from 'react-router-dom'
 import { lazy, Suspense, type ReactNode } from 'react'
 import { AppShell } from '../components/layout/AppShell'
 import { LoadingState } from '../components/ui'
-import { DashboardPage } from '../features/dashboard/DashboardPage'
-
+const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const LandingPage = lazy(() => import('../features/landing/LandingPage'))
 const NetworkPage = lazy(() => import('../features/network/NetworkPage'))
 const PipelinePage = lazy(() => import('../features/pipeline/PipelinePage'))
 const BuildingsPage = lazy(() => import('../features/buildings/BuildingsPage'))
@@ -20,9 +20,12 @@ const lazyPage = (node: ReactNode) => <Suspense fallback={<LoadingState label="L
 export const router = createBrowserRouter([
   {
     path: '/',
+    element: lazyPage(<LandingPage />),
+  },
+  {
     element: <AppShell />,
     children: [
-      { index: true, element: <DashboardPage /> },
+      { path: 'dashboard', element: lazyPage(<DashboardPage />) },
       { path: 'network', element: lazyPage(<NetworkPage />) },
       { path: 'pipelines', element: lazyPage(<PipelinePage />) },
       { path: 'buildings', element: lazyPage(<BuildingsPage />) },

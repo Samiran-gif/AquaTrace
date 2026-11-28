@@ -28,6 +28,7 @@ Status legend: DONE (implemented and build-verified), PARTIAL, PENDING, BLOCKED.
 | 11. Analytics | DONE | Date range & zone filters, KPIs, and 7 cross-module charts derived from shared query data. |
 | 12. Backend integration prep | DONE | `DataProvider` interface, mock and API providers, `VITE_DATA_MODE` switch, `BACKEND_API_CONTRACT.md`, Zod response validation in `src/services/schemas.ts`. API provider awaits live server for end-to-end test. |
 | 13. Testing and polish | DONE | Settings page, Vite `manualChunks`, MapLibre worker URL fix, `/network` responsive 3-column layout, TypeScript/lint/production build, and Chrome DevTools verification across all 10 routes (1280x800 desktop & 390x844 mobile) with 0 console errors. |
+| 14. Cinematic Landing (Phase 1) | DONE | Public landing experience at `/` (dashboard moved to `/dashboard`) with scoped dark-teal palette, hero section, GSAP ScrollTrigger storytelling (Sections A–E), desktop vertical-to-horizontal sequence + mobile touch/button fallback, sample-labeled animated counters, `prefers-reduced-motion` support, and Chrome DevTools verification. |
 
 ## Known notes
 

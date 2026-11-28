@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import gsap from 'gsap'
 import { ArrowRight } from 'lucide-react'
 import { MockBanner, PageHeader, StatTile, Card, LoadingState, ErrorState, EmptyState, errorMessage, SeverityBadge, IncidentStatusBadge } from '../../components/ui'
 import { useAnomalies, useIncidents, useMaintenance, useOverview, usePipelines, useZones, useSupplyPredictions, useHotspots, useSupplyPoints } from '../../hooks/useAquaData'
@@ -8,6 +10,11 @@ import { formatDateTime, formatTimeAgo } from '../../utils/format'
 import { CityMapPreview } from './CityMapPreview'
 
 export function DashboardPage() {
+  const location = useLocation()
+  const portalReveal = Boolean((location.state as { portalReveal?: boolean } | null)?.portalReveal)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const hasRevealedRef = useRef(false)
+
   const overview = useOverview()
   const incidents = useIncidents()
   const zones = useZones()
@@ -18,6 +25,39 @@ export function DashboardPage() {
   const supply = useSupplyPoints()
   const hotspots = useHotspots()
   const zoneId = useZoneFilter((state) => state.zoneId)
+
+  useEffect(() => {
+    if (!portalReveal || hasRevealedRef.current || overview.isPending || overview.isError) return
+    const reducedMotion =
+      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reducedMotion) {
+      hasRevealedRef.current = true
+      return
+    }
+
+    const root = containerRef.current
+    if (!root) return
+    hasRevealedRef.current = true
+
+    const ctx = gsap.context(() => {
+      gsap.from(root, {
+        opacity: 0,
+        duration: 0.38,
+        ease: 'power2.out',
+        clearProps: 'opacity',
+      })
+      gsap.from('[data-dashboard-stagger]', {
+        y: 14,
+        opacity: 0,
+        duration: 0.44,
+        stagger: 0.045,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity',
+      })
+    }, containerRef)
+
+    return () => ctx.revert()
+  }, [portalReveal, overview.isPending, overview.isError])
 
   if (overview.isPending) return <LoadingState label="Loading dashboard" />
   if (overview.isError) return <ErrorState message={errorMessage(overview.error)} onRetry={() => overview.refetch()} />
@@ -31,14 +71,17 @@ export function DashboardPage() {
   }
 
   return (
-    <div>
+    <div
+      ref={containerRef}
+      className={portalReveal ? 'relative rounded-lg shadow-[0_0_48px_rgba(37,138,145,0.14)]' : undefined}
+    >
       <PageHeader
         title="Dashboard"
         description="City-wide water infrastructure status"
       />
       {isMockMode && <MockBanner />}
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+      <div data-dashboard-stagger className="grid grid-cols-2 gap-3 xl:grid-cols-6">
         <StatTile label="Monitored assets" value={data.monitoredAssets} hint="Assets and pipelines" />
         <StatTile label="Active incidents" value={data.activeIncidents} tone="critical" hint="Not yet resolved" />
         <StatTile label="Critical pipeline alerts" value={data.criticalPipelineAlerts} tone="critical" />
@@ -47,7 +90,7 @@ export function DashboardPage() {
         <StatTile label="Open maintenance tasks" value={data.openMaintenanceTasks} tone="info" />
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div data-dashboard-stagger className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card
           title="City overview"
           className="xl:col-span-2"
@@ -96,7 +139,7 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
+      <div data-dashboard-stagger className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card
           title="Recent incidents"
           className="xl:col-span-2"
@@ -163,7 +206,7 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      <div className="mt-4">
+      <div data-dashboard-stagger className="mt-4">
         <Card
           title="Maintenance overview"
           action={<Link to="/maintenance" className="text-[12px] font-medium text-accent hover:underline">Open maintenance</Link>}
